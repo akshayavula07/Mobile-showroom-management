@@ -34,7 +34,16 @@
         <div class="invoice-box glass-panel">
             <h1>✓</h1>
             <h2 style="margin-bottom: 1rem;">Bill Generated Successfully!</h2>
-            <p style="color: var(--text-muted); margin-bottom: 2rem;">Invoice #<%= billId %> has been generated and inventory has been updated.</p>
+            <p style="color: var(--text-muted); margin-bottom: 1rem;">Invoice #<%= billId %> has been generated and inventory has been updated.</p>
+
+            <% String emailSent = request.getParameter("emailSent"); 
+               if("true".equals(emailSent)) { %>
+                <p style="color: #22c55e; margin-bottom: 2rem; font-weight: bold;">📧 Email sent to customer successfully!</p>
+            <% } else if("false".equals(emailSent)) { %>
+                <p style="color: #ef4444; margin-bottom: 2rem; font-weight: bold;">⚠️ Could not send email. Please download the PDF manually.</p>
+            <% } else { %>
+                <p style="margin-bottom: 2rem;"></p>
+            <% } %>
             
             <a href="BillingServlet?action=download&billId=<%= billId %>" class="btn-glow" style="display: inline-block; text-decoration: none; margin-bottom: 1rem; width: auto; padding: 15px 30px;">
                 Download PDF Invoice

@@ -492,3 +492,92 @@ tr:hover {
 }
 .acc-name { margin-bottom: 5px; font-weight: bold; color: var(--text); font-size:0.9rem;}
 .acc-price { margin-bottom: 10px; color: #22c55e; }
+
+/* --- Hover Preview Component --- */
+.hover-preview-card {
+    position: absolute;
+    width: 260px;
+    background: rgba(15, 23, 42, 0.95);
+    border: 1px solid var(--primary);
+    border-radius: 12px;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6), 0 0 15px rgba(99, 102, 241, 0.3);
+    padding: 1.5rem;
+    z-index: 9999;
+    opacity: 0;
+    visibility: hidden;
+    transform: scale(0.95) translateY(10px);
+    transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.2s;
+    backdrop-filter: blur(10px);
+    color: #fff;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    pointer-events: none;
+}
+
+.hover-preview-card.show {
+    opacity: 1;
+    visibility: visible;
+    transform: scale(1) translateY(0);
+    pointer-events: auto; /* Allows clicking view more */
+}
+
+.hover-preview-card .hp-title {
+    font-size: 1.2rem;
+    font-weight: 700;
+    color: var(--secondary);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    padding-bottom: 5px;
+    margin: 0;
+}
+
+.hover-preview-card .hp-desc {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    line-height: 1.4;
+    margin: 0;
+}
+
+.hover-preview-card .hp-features {
+    list-style: none;
+    font-size: 0.85rem;
+    padding: 0; margin: 0;
+}
+.hover-preview-card .hp-features li {
+    position: relative;
+    padding-left: 15px;
+    margin-bottom: 4px;
+}
+.hover-preview-card .hp-features li::before {
+    content: "•";
+    color: var(--primary);
+    position: absolute;
+    left: 0;
+    font-weight: bold;
+}
+
+.hover-preview-card .hp-price {
+    font-size: 1.1rem;
+    color: #10b981;
+    font-weight: bold;
+    margin-top: 5px;
+}
+
+.hover-preview-card .btn-view-more {
+    margin-top: 5px;
+    padding: 8px 0;
+    width: 100%;
+    text-align: center;
+    background: linear-gradient(135deg, var(--primary), var(--secondary));
+    color: white;
+    border: none;
+    border-radius: 6px;
+    font-size: 0.9rem;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-block;
+    transition: 0.3s;
+}
+.hover-preview-card .btn-view-more:hover {
+    filter: brightness(1.2);
+}

@@ -14,12 +14,13 @@ public class CustomerDAO {
         int customerId = -1;
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement pst = conn.prepareStatement(
-                "INSERT INTO customers (name, mobile_number, aadhar_number, address) VALUES (?, ?, ?, ?)",
+                "INSERT INTO customers (name, mobile_number, email, aadhar_number, address) VALUES (?, ?, ?, ?, ?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             pst.setString(1, customer.getName());
             pst.setString(2, customer.getMobileNumber());
-            pst.setString(3, customer.getAadharNumber());
-            pst.setString(4, customer.getAddress());
+            pst.setString(3, customer.getEmail());
+            pst.setString(4, customer.getAadharNumber());
+            pst.setString(5, customer.getAddress());
             pst.executeUpdate();
             
             ResultSet rs = pst.getGeneratedKeys();
@@ -41,7 +42,7 @@ public class CustomerDAO {
             if (rs.next()) {
                 customer = new Customer(
                     rs.getInt("id"), rs.getString("name"), rs.getString("mobile_number"),
-                    rs.getString("aadhar_number"), rs.getString("address")
+                    rs.getString("email"), rs.getString("aadhar_number"), rs.getString("address")
                 );
             }
         } catch (Exception e) {

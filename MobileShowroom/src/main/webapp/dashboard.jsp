@@ -86,9 +86,36 @@
                                 imgSrc = request.getContextPath() + "/images/" + imgSrc;
                             }
                     %>
+                    <%
+                        // Generate dynamic specification data based on the requested requirements!
+                        String display = m.getBrand().equalsIgnoreCase("Apple") ? "6.1-inch Super Retina XDR" : "6.5-inch Dynamic AMOLED 2X";
+                        if(m.getModel().contains("Pro Max") || m.getModel().contains("Ultra") || m.getModel().contains("Plus")) display = "6.7-inch Large Screen";
+
+                        String processor = m.getBrand().equalsIgnoreCase("Apple") ? ((m.getModel().contains("15") || m.getModel().contains("14 Pro")) ? "A17/A16 Bionic Chip" : "A15 Bionic Chip") 
+                                         : (m.getBrand().equalsIgnoreCase("Samsung") ? "Snapdragon 8 Gen 2 / Exynos" : "MediaTek Dimensity / Snapdragon");
+
+                        String ramStorage = m.getModel().contains("Pro") ? "8GB RAM | 256GB/512GB Storage" : "6GB/8GB RAM | 128GB Storage";
+                        
+                        String camera = m.getBrand().equalsIgnoreCase("Apple") ? (m.getModel().contains("Pro") ? "48MP Main + 12MP Ultra Wide + 12MP Telephoto" : "12MP Dual Camera System")
+                                      : "50MP Main + OIS + Ultra Wide Setup";
+
+                        String battery = m.getBrand().equalsIgnoreCase("Apple") ? "All-Day Battery Setup (Fast Charge)" : "5000mAh Battery with Super Fast Charging";
+
+                        String mockDesc = "The " + m.getBrand() + " " + m.getModel() + " delivers unparalleled performance, premium design, and cutting edge camera technology.";
+                        String mockFeatures = "Display Size: " + display + " | Processor: " + processor + " | RAM & Storage: " + ramStorage + " | Camera Details: " + camera + " | Battery Capacity: " + battery;
+                    %>
                     <div class="mobile-card glass-panel">
-                        <img src="<%= imgSrc %>" alt="<%= m.getModel() %>" onerror="this.onerror=null; this.src='https://placehold.co/400x600/1a1a2e/ffffff.png?text=Not+Found';">
-                        <h4><%= m.getModel() %></h4>
+                        <img src="<%= imgSrc %>" 
+                             alt="<%= m.getModel() %>" 
+                             onerror="this.onerror=null; this.src='https://placehold.co/400x600/1a1a2e/ffffff.png?text=Not+Found';"
+                             data-id="<%= m.getId() %>"
+                             data-name="<%= m.getBrand() %> <%= m.getModel() %>"
+                             data-price="₹<%= String.format("%.2f", m.getPrice()) %>"
+                             data-desc="<%= mockDesc %>"
+                             data-features="<%= mockFeatures %>"
+                             aria-label="Preview details for <%= m.getModel() %>"
+                             role="button"
+                        >
                         <div class="price">₹<%= String.format("%.2f", m.getPrice()) %></div>
                         <div class="stock <%= isLow ? "low-stock" : "" %>">
                             Stock: <%= m.getQuantity() %>
@@ -105,5 +132,89 @@
         
     </div>
 
+    <script>
+    document.addEventListener("DOMContentLoaded", function() {
+        let hoverTimer;
+        let hideTimer;
+        let currentCard = null;
+
+        // Create the tooltip container once
+        const tooltip = document.createElement("div");
+        tooltip.className = "hover-preview-card";
+        document.body.appendChild(tooltip);
+
+        const triggers = document.querySelectorAll(".mobile-card img");
+
+        triggers.forEach(img => {
+            // Accessibility
+            img.tabIndex = 0;
+
+            const showTooltip = (e) => {
+                clearTimeout(hideTimer);
+                hoverTimer = setTimeout(() => {
+                    const rect = img.getBoundingClientRect();
+                    
+                    // Populate tooltip without using JS template literals to avoid JSP EL conflicts
+                    var featuresHtml = "";
+                    var featuresArr = img.dataset.features.split('|');
+                    for (var i = 0; i < featuresArr.length; i++) {
+                        featuresHtml += "<li>" + featuresArr[i] + "</li>";
+                    }
+
+                    tooltip.innerHTML = 
+                        "<h3 class='hp-title'>" + img.dataset.name + "</h3>" +
+                        "<div class='hp-price'>" + img.dataset.price + "</div>" +
+                        "<p class='hp-desc'>" + img.dataset.desc + "</p>" +
+                        "<ul class='hp-features'>" + featuresHtml + "</ul>" +
+                        "<a href='editMobile.jsp?id=" + img.dataset.id + "' class='btn-view-more'>View Details</a>";
+
+                    // Calculate position
+                    let top = rect.top + window.scrollY;
+                    let left = rect.right + 20 + window.scrollX;
+
+                    // Adjust if off-screen right
+                    if (left + 280 > window.innerWidth) {
+                        left = rect.left - 280 + window.scrollX;
+                        // Avoid hiding behind left edge
+                        if (left < 0) left = 10;
+                    }
+
+                    tooltip.style.top = top + "px";
+                    tooltip.style.left = left + "px";
+                    tooltip.classList.add("show");
+                    currentCard = img;
+                }, 200); // 200ms delay
+            };
+
+            const hideTooltip = () => {
+                clearTimeout(hoverTimer);
+                hideTimer = setTimeout(() => {
+                    tooltip.classList.remove("show");
+                    currentCard = null;
+                }, 100); // Small buffer to allow moving cursor to tooltip
+            };
+
+            // Pointer/Mouse events
+            img.addEventListener('mouseenter', showTooltip);
+            img.addEventListener('mouseleave', hideTooltip);
+            img.addEventListener('focus', showTooltip); // Keyboard accessibility
+            img.addEventListener('blur', hideTooltip);
+
+            // Mobile fallback
+            img.addEventListener('click', (e) => {
+                if(window.innerWidth <= 768) {
+                    e.preventDefault(); // Stop default navigation if wrapped in <a>
+                    tooltip.classList.contains("show") && currentCard === img ? hideTooltip() : showTooltip(e);
+                }
+            });
+        });
+
+        // Keep tooltip open if hovering over the tooltip itself
+        tooltip.addEventListener('mouseenter', () => clearTimeout(hideTimer));
+        tooltip.addEventListener('mouseleave', () => {
+            hideTimer = setTimeout(() => tooltip.classList.remove("show"), 100);
+        });
+    });
+    </script>
 </body>
 </html>

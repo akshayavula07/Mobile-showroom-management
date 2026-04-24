@@ -197,9 +197,15 @@
                         <label for="mobile">Mobile Number</label>
                     </div>
                 </div>
-                <div class="form-group">
-                    <input type="text" name="aadhar" id="aadhar" placeholder=" ">
-                    <label for="aadhar">Aadhar Number (Optional)</label>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+                    <div class="form-group">
+                        <input type="email" name="email" id="email" placeholder=" " required>
+                        <label for="email">Email Address</label>
+                    </div>
+                    <div class="form-group">
+                        <input type="text" name="aadhar" id="aadhar" placeholder=" ">
+                        <label for="aadhar">Aadhar Number (Optional)</label>
+                    </div>
                 </div>
                 <div class="form-group">
                     <textarea name="address" id="address" rows="2" placeholder=" " required></textarea>

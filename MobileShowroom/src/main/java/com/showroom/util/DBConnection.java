@@ -12,10 +12,22 @@ public class DBConnection {
 
     public static Connection getConnection() {
         Connection conn = null;
+
+        // Fetch Environment Variables for Cloud Deployment (Render/Railway)
+        String cloudUrl = System.getenv("MYSQL_URL");
+        String cloudUser = System.getenv("MYSQL_USER");
+        String cloudPass = System.getenv("MYSQL_PASSWORD");
+
+        // Fallback to local XAMPP config if cloud vars are missing
+        String finalUrl = (cloudUrl != null && !cloudUrl.trim().isEmpty()) ? cloudUrl : "jdbc:mysql://localhost:3306/mobile_showroom?useSSL=false&serverTimezone=UTC";
+        String finalUser = (cloudUser != null && !cloudUser.trim().isEmpty()) ? cloudUser : "root";
+        String finalPass = (cloudPass != null) ? cloudPass : "";
+
         try {
             Class.forName("com.mysql.cj.jdbc.Driver");
-            conn = DriverManager.getConnection(URL, USER, PASSWORD);
+            conn = DriverManager.getConnection(finalUrl, finalUser, finalPass);
         } catch (ClassNotFoundException | SQLException e) {
+            System.err.println("Database Connection Failed: " + e.getMessage());
             e.printStackTrace();
         }
         return conn;

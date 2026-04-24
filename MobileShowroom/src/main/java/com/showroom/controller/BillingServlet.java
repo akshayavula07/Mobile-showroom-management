@@ -12,6 +12,8 @@ import com.showroom.model.Accessory;
 import com.showroom.model.Bill;
 import com.showroom.model.Customer;
 import com.showroom.model.Mobile;
+import com.showroom.util.EmailService;
+import com.showroom.util.InvoiceGenerator;
 
 import java.util.List;
 import javax.servlet.ServletException;
@@ -46,14 +48,15 @@ public class BillingServlet extends HttpServlet {
                 // Customer Details
                 String name = request.getParameter("name");
                 String mobileNumber = request.getParameter("mobile");
+                String email = request.getParameter("email");
                 String aadhar = request.getParameter("aadhar");
                 String address = request.getParameter("address");
 
-                if (name == null || name.trim().isEmpty() || mobileNumber == null || mobileNumber.trim().isEmpty()) {
-                    throw new Exception("Customer Name and Mobile Number are required.");
+                if (name == null || name.trim().isEmpty() || mobileNumber == null || mobileNumber.trim().isEmpty() || email == null || email.trim().isEmpty()) {
+                    throw new Exception("Customer Name, Mobile Number, and Email are required.");
                 }
 
-                Customer customer = new Customer(0, name, mobileNumber, aadhar, address);
+                Customer customer = new Customer(0, name, mobileNumber, email, aadhar, address);
                 int customerId = customerDAO.addCustomerAndGetId(customer);
                 
                 if (customerId <= 0) {
@@ -109,8 +112,21 @@ public class BillingServlet extends HttpServlet {
                                 } catch (Exception ignored) {}
                             }
                         }
+                        // Send Email Real-time
+                        boolean emailSent = false;
+                        try {
+                            byte[] pdfBytes = InvoiceGenerator.generateInvoicePDF(billId, getServletContext());
+                            emailSent = EmailService.sendInvoiceEmail(customer.getEmail(), customer.getName(), pdfBytes, billId);
+                        } catch (Exception e) {
+                            e.printStackTrace();
+                            System.err.println("Error generating PDF for email attachment.");
+                        }
 
-                        response.sendRedirect("invoice.jsp?billId=" + billId);
+                        if (emailSent) {
+                            response.sendRedirect("invoice.jsp?billId=" + billId + "&emailSent=true");
+                        } else {
+                            response.sendRedirect("invoice.jsp?billId=" + billId + "&emailSent=false");
+                        }
                     } else {
                         throw new Exception("Bill Generation Failed in Database.");
                     }
