@@ -25,14 +25,15 @@ public class LoginServlet extends HttpServlet {
         String username = request.getParameter("username");
         String password = request.getParameter("password");
 
-        System.out.println(username + " " + password);
 
         User u = new User();
         u.setUsername(username);
         u.setPassword(password);
 
         if (userDAO.validate(u)) {
+            request.changeSessionId();
             HttpSession session = request.getSession();
+            session.setMaxInactiveInterval(1800);
             session.setAttribute("admin", username);
             response.sendRedirect("dashboard.jsp");
         } else {

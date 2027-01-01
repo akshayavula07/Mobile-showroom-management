@@ -1,26 +1,14 @@
 package com.showroom.controller;
-
-import com.showroom.dao.BillDAO;
-
-import javax.servlet.ServletException;
+import com.showroom.service.SalesService;
+import com.showroom.util.Inputs;
 import javax.servlet.annotation.WebServlet;
-import javax.servlet.http.HttpServlet;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import javax.servlet.http.*;
 import java.io.IOException;
-
 @WebServlet("/deleteSale")
 public class DeleteSaleServlet extends HttpServlet {
-    private static final long serialVersionUID = 1L;
-
-    protected void doGet(HttpServletRequest request, HttpServletResponse response)
-            throws ServletException, IOException {
-        String idParam = request.getParameter("id");
-        if (idParam != null && !idParam.isEmpty()) {
-            int id = Integer.parseInt(idParam);
-            BillDAO billDAO = new BillDAO();
-            billDAO.deleteBill(id);
-        }
-        response.sendRedirect("report.jsp");
+    protected void doPost(HttpServletRequest r,HttpServletResponse s)throws IOException{
+        try {SalesService.cancel(Inputs.integer(r.getParameter("id"),1,Integer.MAX_VALUE,"invoice"));
+            s.sendRedirect("report.jsp?success=Sale+cancelled+and+stock+restored");
+        }catch(Exception e){s.sendRedirect("report.jsp?error=Cancellation+failed");}
     }
 }

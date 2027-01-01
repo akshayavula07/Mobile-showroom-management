@@ -35,7 +35,7 @@ public class ExportServlet extends HttpServlet {
             
             // Header Row
             Row headerRow = sheet.createRow(0);
-            String[] columns = {"Bill ID", "Customer Name", "Customer Mobile", "Brand", "Model", "Price", "Quantity", "Total Amount (INR)", "Date"};
+            String[] columns = {"Bill ID", "Customer Name", "Customer Mobile", "Brand", "Model", "Price", "Quantity", "Total Amount (INR)", "Date", "Status"};
             
             CellStyle headerStyle = workbook.createCellStyle();
             Font font = workbook.createFont();
@@ -61,6 +61,7 @@ public class ExportServlet extends HttpServlet {
                 row.createCell(6).setCellValue(bill.getQuantity());
                 row.createCell(7).setCellValue(bill.getTotalAmount());
                 row.createCell(8).setCellValue(bill.getBillDate().toString());
+                row.createCell(9).setCellValue(bill.getStatus());
             }
             
             // Auto size columns

@@ -13,7 +13,7 @@ import java.io.IOException;
 public class DeleteMobileServlet extends HttpServlet {
     private static final long serialVersionUID = 1L;
 
-    protected void doGet(HttpServletRequest request, HttpServletResponse response)
+    protected void doPost(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
         String idParam = request.getParameter("id");
         if (idParam != null && !idParam.isEmpty()) {
@@ -24,7 +24,7 @@ public class DeleteMobileServlet extends HttpServlet {
                 if (isDeleted) {
                     response.sendRedirect("dashboard.jsp?msg=Mobile Deleted Successfully");
                 } else {
-                    response.sendRedirect("dashboard.jsp?msg=Found an issue deleting Mobile");
+                    response.sendRedirect("dashboard.jsp?msg=Cannot delete a mobile with invoices");
                 }
             } catch (Exception e) {
                 e.printStackTrace();

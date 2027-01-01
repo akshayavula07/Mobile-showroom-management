@@ -1,54 +1,29 @@
 package com.showroom.controller;
-
 import com.showroom.dao.BillDAO;
 import com.showroom.model.Bill;
-
-import javax.servlet.ServletException;
+import com.showroom.service.SalesService;
+import com.showroom.util.Inputs;
+import javax.servlet.*;
 import javax.servlet.annotation.WebServlet;
-import javax.servlet.http.HttpServlet;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import javax.servlet.http.*;
 import java.io.IOException;
 
 @WebServlet("/editSale")
 public class EditSaleServlet extends HttpServlet {
-    private static final long serialVersionUID = 1L;
-
-    protected void doGet(HttpServletRequest request, HttpServletResponse response)
-            throws ServletException, IOException {
-        String idParam = request.getParameter("id");
-        if (idParam != null && !idParam.isEmpty()) {
-            int id = Integer.parseInt(idParam);
-            BillDAO billDAO = new BillDAO();
-            Bill bill = billDAO.getBillById(id);
-            if (bill != null) {
-                // To display full information in the form, we should fetch it with all details.
-                // Since getBillById merely gets basic ints, we need the customer name. 
-                // Let's use the list to find it, or we could add another DAO method.
-                // But the user can also just see what they are updating, or we can fetch the customer from CustomerDAO.
+    protected void doGet(HttpServletRequest r,HttpServletResponse s)throws ServletException,IOException{
+        try {
+            int id=Inputs.integer(r.getParameter("id"),1,Integer.MAX_VALUE,"invoice");
+            for(Bill b:new BillDAO().getAllBills()) if(b.getId()==id && "ACTIVE".equals(b.getStatus())) {
+                r.setAttribute("sale",b);r.getRequestDispatcher("editSaleReport.jsp").forward(r,s);return;
             }
-            // For simplicity, let's look up the bill from getAllBills() so we get the JOINed data (customer name).
-            for (Bill b : billDAO.getAllBills()) {
-                if (b.getId() == id) {
-                    request.setAttribute("sale", b);
-                    request.getRequestDispatcher("editSaleReport.jsp").forward(request, response);
-                    return;
-                }
-            }
-        }
-        response.sendRedirect("report.jsp");
+            s.sendError(404);
+        }catch(IllegalArgumentException e){s.sendError(400);}
     }
-
-    protected void doPost(HttpServletRequest request, HttpServletResponse response)
-            throws ServletException, IOException {
-        int id = Integer.parseInt(request.getParameter("id"));
-        String customerName = request.getParameter("customerName");
-        int quantity = Integer.parseInt(request.getParameter("quantity"));
-        double totalAmount = Double.parseDouble(request.getParameter("totalAmount"));
-
-        BillDAO billDAO = new BillDAO();
-        billDAO.updateBillAndCustomer(id, customerName, quantity, totalAmount);
-        
-        response.sendRedirect("report.jsp?success=Sale updated successfully");
+    protected void doPost(HttpServletRequest r,HttpServletResponse s)throws IOException{
+        try{
+            SalesService.revise(Inputs.integer(r.getParameter("id"),1,Integer.MAX_VALUE,"invoice"),
+               r.getParameter("customerName"),Inputs.integer(r.getParameter("quantity"),1,10000,"quantity"));
+            s.sendRedirect("report.jsp?success=Sale+updated");
+        }catch(Exception e){s.sendRedirect("report.jsp?error=Sale+not+updated.+Check+stock+and+quantity.");}
     }
 }
