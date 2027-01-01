@@ -1,0 +1,2841 @@
+diff --git a/.gitignore b/.gitignore
+index 47cd57f..bb8e8d1 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -5,3 +5,10 @@ target/
+ .idea/
+ *.iml
+ .vscode/
++
++# Local demo databases and secrets
++*.mv.db
++*.trace.db
++.env
++.env.*
++!.env.example
+diff --git a/MobileShowroom/Dockerfile b/MobileShowroom/Dockerfile
+index 0101fdb..b8bb477 100644
+--- a/MobileShowroom/Dockerfile
++++ b/MobileShowroom/Dockerfile
+@@ -1,5 +1,5 @@
+-# Stage 1: Build the Java WAR file using Maven & JDK 8
+-FROM maven:3.8.4-openjdk-8 as builder
++# Stage 1: Build and test using JDK 21
++FROM maven:3-eclipse-temurin-21 AS builder
+ WORKDIR /app
+ # Copy the POM to cache dependencies
+ COPY pom.xml .
+@@ -7,10 +7,10 @@ RUN mvn dependency:go-offline
+ 
+ # Copy the actual source code and build the WAR
+ COPY src ./src
+-RUN mvn clean package -DskipTests
++RUN mvn -B clean package
+ 
+ # Stage 2: Serve the pre-built WAR using Tomcat 9
+-FROM tomcat:9.0-jdk8-openjdk-slim
++FROM tomcat:9.0-jdk21-temurin
+ # Remove default Tomcat webapps to prevent conflicts
+ RUN rm -rf /usr/local/tomcat/webapps/*
+ # Copy the generated WAR to Tomcat's hot-deploy directory and name it ROOT.war
+diff --git a/MobileShowroom/README.md b/MobileShowroom/README.md
+index c4b49f9..3ff8fe0 100644
+--- a/MobileShowroom/README.md
++++ b/MobileShowroom/README.md
+@@ -1,62 +1,124 @@
+-# Mobile Showroom Management System
++# Tillu Gadgets | Mobile Showroom Management
+ 
+-A professional, full-stack Java Web Application built with Java Servlets, JSP, MySQL, and styled with a modern "Antigravity UI" (glassmorphism, gradients, and animations).
++A Java MVC web application for small mobile retail showrooms. It replaces manual stock registers and invoice calculations with a centralized administrative workflow.
+ 
+ ## Features
+-- **Admin Authentication**: Secure login portal with a high-quality UI.
+-- **Inventory Management**: Add and maintain mobile stock quantities.
+-- **Interactive Dashboard**: View stats (Total Mobiles, Total Brands, Real-time Sales calculations) and brand-wise interactive cards showing models, images, and low-stock alerts.
+-- **Dynamic Customer Billing**: Javascript-powered billing page to select Brand -> Model -> Auto-fill Price -> Auto-calculate Total + GST.
+-- **PDF Invoice Generation**: Automatically create and download PDF Bills using **iText**.
+-- **Excel Export**: Export all generated invoices into an `.xlsx` file using **Apache POI**.
+-
+----
+-
+-## 🔹 Required JAR Files
+-
+-Since this project is configured to run smoothly with VS Code and Tomcat, you can either let Maven handle dependencies automatically via the provided `pom.xml`, or manually copy the following JAR files to your `src/main/webapp/WEB-INF/lib/` (create the `lib` folder if it doesn't exist).
+-
+-If using standalone, download and include these:
+-1. `mysql-connector-java-8.0.x.jar` (For MySQL Database)
+-2. `itextpdf-5.5.13.3.jar` (For PDF Generation)
+-3. `poi-5.2.3.jar` (For Excel Export)
+-4. `poi-ooxml-5.2.3.jar` (For Excel Export)
+-5. `poi-ooxml-lite-5.2.3.jar`
+-6. `log4j-api-2.x.jar`
+-7. `log4j-core-2.x.jar`
+-8. `commons-collections4-4.4.jar`
+-9. `commons-compress-1.21.jar`
+-10. `xmlbeans-5.1.1.jar`
+-
+-*Recommendation: Open the project in VS Code using the **Extension Pack for Java**, which will read the `pom.xml` and download them automatically.*
+-
+----
+-
+-## 🔹 Step-by-Step Setup Instructions
+-
+-### 1. Database Setup (XAMPP + MySQL)
+-1. Open **XAMPP Control Panel** and start **Apache** and **MySQL**.
+-2. Go to `http://localhost/phpmyadmin` in your browser.
+-3. Import the `database.sql` file provided in the repository root directory.
+-   - This creates the `mobile_showroom` database, sets up the tables (`users`, `mobiles`, `customers`, `bills`), and inserts all the sample Apple, Samsung, OnePlus, and Realme data.
+-4. *Note: Ensure your MySQL root password is empty. If you use a password, update it in `src/main/java/com/showroom/util/DBConnection.java`.*
+-
+-### 2. VS Code Setup
+-1. Open **VS Code** and open the `MobileShowroom` folder.
+-2. Install the following VS Code Extensions if you haven't already:
+-   - **Extension Pack for Java** (Microsoft)
+-   - **Community Server Connectors** (Red Hat) - To run Apache Tomcat
+-3. When VS Code finishes importing the Java Project (via Maven), you will see "Java Projects" in the sidebar Explorer.
+-
+-### 3. Server Setup (Tomcat Deployment)
+-1. Download **Apache Tomcat 9** (or 10, though javax APIs target Tomcat 9. Change `javax.*` to `jakarta.*` if using Tomcat 10).
+-2. In VS Code, go to the "Servers" tab in the bottom panel (or through Community Server Connectors extension).
+-3. Click **Add New Server**, select **Tomcat 9**, and point it to the folder where you extracted Tomcat.
+-4. Right-click your `MobileShowroom` project in the "Java Projects" explorer and select **Run on Server**.
+-5. The browser will open at `http://localhost:8080/MobileShowroom/login.jsp`.
+-
+-### 4. Application Usage
+-1. Use the Admin Credentials to log in:
+-   - Username: `admin`
+-   - Password: `admin123`
+-2. Enjoy the Antigravity UI! 🚀
++
++| Module | Functionality |
++| --- | --- |
++| Authentication | Administrator login with salted PBKDF2 password hashes, session rotation, inactivity timeout, CSRF-protected forms and logout. |
++| Dashboard | Live stock, brand and active sales totals; model cards; available quantities and low-stock indicators. |
++| Inventory | Add and edit mobiles, prices and stock; delete only products without invoices. |
++| Accessories | Add compatible accessories, manage stock and select compatible items during billing. |
++| Billing | Validate customer details, calculate GST and invoice totals on the server, atomically create invoices and deduct inventory. |
++| Customer directory | Search customer names and contact details; accessible only after login. |
++| Sales reports | Search records, revise quantities, cancel sales without destroying the invoice, restore inventory, export XLSX. |
++| Invoices | Download PDF invoices, including cancelled invoices; optionally email PDFs over configured TLS SMTP outside demo mode. |
++
++## Architecture
++
++Browser (HTML, CSS, JavaScript and JSP) → authenticated Servlet controllers → service/DAO layer → JDBC → MySQL or local H2.
++
++- `src/main/webapp`: JSP views, styles and packaged product images.
++- `src/main/java/com/showroom/controller`: HTTP endpoints and workflows.
++- `src/main/java/com/showroom/service`: transactional checkout, revision and cancellation.
++- `src/main/java/com/showroom/dao`: prepared SQL statements and data access.
++- `src/main/java/com/showroom/security`: authentication hashing and request guard.
++- `src/main/resources`: local demo schema and fictional catalog.
++- `src/test`: independent H2-backed tests.
++
++Tables: users, mobiles, customers, accessories, bills, bill_accessories. Each sale references its customer and mobile, records its original unit price and maintains accessory purchase prices. Cancelling an active sale restores inventory and retains the record. Monetary arithmetic uses BigDecimal and the submitted client-side total is not authoritative.
++
++## Quick start (local demo)
++
++Requirements: JDK 17 or 21, Maven 3.9+, Apache Tomcat 9 (Servlet 4 / javax APIs). Use a supported, patched Tomcat release. Tomcat 10+ requires a Jakarta migration.
++
++From the repository root:
++
++```bash
++cd MobileShowroom
++mvn clean package
++```
++
++Copy `target/MobileShowroom.war` into the Tomcat 9 `webapps` directory. On macOS/Linux, start the server from a local terminal:
++
++```bash
++export SHOWROOM_DEMO=true
++/path/to/tomcat/bin/catalina.sh run
++```
++
++On Windows PowerShell: set `$env:SHOWROOM_DEMO = "true"`, then run the Tomcat `bin\catalina.bat run` script.
++
++Open http://localhost:8080/MobileShowroom/login.jsp.
++
++- Demo username: `admin`
++- Demo password: `DemoOnly-2027!`
++
++The demo creates a local file-backed H2 database in the server working directory and seeds the catalog only if both catalog tables are empty. No external database account or SMTP setup is needed. Use fictional names, emails and phone numbers. Keep demo access on localhost; do not expose shared demo credentials publicly.
++
++## MySQL configuration (new database)
++
++Do not import the schema over a database containing existing records expecting an automatic migration. Back it up first. For a fresh MySQL database, run `database.sql` using a database administrator, then create a dedicated least-privilege runtime database user. The runtime needs SELECT, INSERT, UPDATE and DELETE on the application tables, not database-wide administrative rights.
++
++Set environment variables before starting Tomcat:
++
++| Variable | Purpose |
++| --- | --- |
++| MYSQL_URL | JDBC URL, e.g. jdbc:mysql://localhost:3306/mobile_showroom |
++| MYSQL_USER | Dedicated application database user |
++| MYSQL_PASSWORD | Database user password |
++| SHOWROOM_ADMIN_PASSWORD | Strong initial admin password, 12–128 characters; only used if users table is empty |
++| SHOWROOM_DEMO | Set true only for local demo; omit for MySQL |
++| SMTP_HOST | Optional email provider's SMTP server |
++| SMTP_PORT | Default 587; STARTTLS required |
++| SMTP_USER | Optional SMTP sender |
++| SMTP_PASS | Optional SMTP password/app password |
++
++Use an authenticated TLS connection when the database is remote, secure the site's HTTPS and secret configuration, restrict access to authorized admins, and rotate credentials. Never commit passwords into Git. For fresh MySQL startup the initializer creates only a hashed admin when the users table is empty. Do not enable SMTP in a shared demo. Email sends only when the admin explicitly selects the checkbox and a valid email is supplied; sale creation does not depend on successful delivery.
++
++### Existing database upgrade
++
++This release changes legacy schema and authentication. Do not run destructive resets.
++1. Create and validate a complete backup; test migration on a copy.
++2. Inspect `SHOW COLUMNS` and foreign keys before applying schema changes. If absent, add nullable `customers.email VARCHAR(254)`, and align the accessory compatibility column with `compatible_model VARCHAR(100)`.
++3. Add `bills.status VARCHAR(15) NOT NULL DEFAULT 'ACTIVE'` if absent, and add nullable `bills.unit_price DECIMAL(10,2)`. Reconcile original invoice prices from trustworthy historic records before making unit_price NOT NULL. Existing prices are not reliable historical prices after edits.
++4. Reconcile past inventory and invoice totals; replace cascading delete constraints for invoice/customer/mobile relationships with restrictive foreign keys only after validating the migration.
++5. Reset legacy plaintext admin accounts to unique PBKDF2 password hashes via an administrator-controlled migration; the new login deliberately refuses plaintext. For a fresh demo, the initializer manages the first user. For legacy accounts, use the helper `com.showroom.util.AdminPasswordTool` described below.
++6. Verify billing, reporting and recovery against the staging database before switching production. No automatic destructive migration is performed.
++
++### Legacy administrator password reset
++
++After building, set the MySQL variables above and `SHOWROOM_ADMIN_PASSWORD` to a new strong password using your local secret manager or shell environment. Run the helper using a local Maven Java execution with the existing account's username:
++
++```bash
++mvn -q exec:java -Dexec.mainClass=com.showroom.util.AdminPasswordTool -Dexec.args=admin
++```
++
++The helper updates only the specified existing username, and never prints the password. Unset the temporary password after use. Never run it against a public demo, or against production without authorization.
++
++## Typical demonstration
++1. Sign in and inspect brand-wise inventory and dashboard metrics.
++2. Add a mobile with a packaged image filename such as `logo.png`; manage accessories.
++3. Create a customer sale with available mobile stock, optional compatible accessories and an applicable GST value.
++4. Download the PDF, inspect the report and customer directory, export XLSX.
++5. Revise a sale, then cancel it and confirm the stock is restored.
++6. Logout; protected pages require authentication.
++
++The demo GST default of 18% is illustrative; the operator must determine the legally applicable tax for a real transaction. This application is an academic management system, not a certified tax or point-of-sale system. It does not collect Aadhaar for new sales. MySQL deployment and live SMTP require separate environment-specific validation.
++
++## Testing
++
++```bash
++mvn test
++mvn package
++```
++
++Tests cover server-calculated totals and stock updates, edit/cancel stock restoration, incompatible accessories rolling back, insufficient stock, and salted password hashing. The WAR is generated at `target/MobileShowroom.war`.
++
++An HTTP smoke test is included: with a **fresh, isolated local demo database** running on port 8080, run `python3 scripts/smoke-test.py 8080`. It creates synthetic inventory and customer records, checks authentication and CSRF, page rendering, checkout, calculated prices, PDF/XLSX exports, revision, cancellation, stock restoration, invalid ID handling, and logout. Never run against a real database or an existing demo with records.
++
++A Dockerfile is included as an alternative packaging route. It needs the same explicit database configuration (or local-only demo mode); the container deployment has not been independently verified.
++
++## Credits
++
++Akshay Avula | [GitHub](https://github.com/akshayavula07) | [Portfolio](https://akshayavula07.github.io/portfolio/)
+diff --git a/MobileShowroom/database.sql b/MobileShowroom/database.sql
+index 1555af2..b122bda 100644
+--- a/MobileShowroom/database.sql
++++ b/MobileShowroom/database.sql
+@@ -1,70 +1,42 @@
+-DROP DATABASE IF EXISTS mobile_showroom;
+-CREATE DATABASE mobile_showroom;
++-- Initial schema for a NEW database. Never drops existing data.
++CREATE DATABASE IF NOT EXISTS mobile_showroom;
+ USE mobile_showroom;
+ 
+--- Users Table (Admin Login)
+ CREATE TABLE IF NOT EXISTS users (
+     id INT AUTO_INCREMENT PRIMARY KEY,
+     username VARCHAR(50) NOT NULL UNIQUE,
+     password VARCHAR(255) NOT NULL
+ );
+-
+--- Insert Default Admin User (username: admin, password: admin123)
+--- In a real app we'd hash this, but we keep it simple here.
+-INSERT IGNORE INTO users (username, password) VALUES ('admin', 'admin123');
+-
+--- Mobiles Table
+ CREATE TABLE IF NOT EXISTS mobiles (
+     id INT AUTO_INCREMENT PRIMARY KEY,
+     brand VARCHAR(100) NOT NULL,
+     model VARCHAR(100) NOT NULL,
+-    price DECIMAL(10,2) NOT NULL,
+-    quantity INT NOT NULL,
+-    image_url TEXT
++    price DECIMAL(10,2) NOT NULL CHECK (price >= 0),
++    quantity INT NOT NULL CHECK (quantity >= 0),
++    image_url VARCHAR(500),
++    UNIQUE (brand, model)
+ );
+-
+--- Insert Sample Mobile Data
+-INSERT INTO mobiles (brand, model, price, quantity, image_url) VALUES 
+-('Apple', 'iPhone 13', 59900.00, 15, 'iphone13.jpg'),
+-('Apple', 'iPhone 14', 69900.00, 20, 'iphone14.jpg'),
+-('Apple', 'iPhone 15', 79900.00, 25, 'iphone15.jpg'),
+-('Apple', 'iPhone 15 Pro', 134900.00, 10, 'iphone15pro_white.png'),
+-('Apple', 'iPhone 15 Pro Max', 159900.00, 5, 'iphone15promax.png'),
+-('Samsung', 'Galaxy S21', 49999.00, 12, 'samsung.png'),
+-('Samsung', 'Galaxy S22', 62999.00, 18, 'galaxys22.png'),
+-('Samsung', 'Galaxy S23', 74999.00, 22, 'samsung.png'),
+-('Samsung', 'Galaxy A14', 14999.00, 30, 'galaxy14.jpg'),
+-('Samsung', 'Galaxy A54', 38999.00, 15, 'galaxya54.png'),
+-('OnePlus', 'OnePlus 9', 37999.00, 10, 'oneplus.png'),
+-('OnePlus', 'OnePlus 10 Pro', 61999.00, 8, 'oneplus10pro.png'),
+-('OnePlus', 'OnePlus 11R', 39999.00, 25, 'oneplus.png'),
+-('OnePlus', 'Nord CE 3', 26999.00, 40, 'oneplus.png'),
+-('Realme', 'Narzo 60', 17999.00, 30, 'narzo60.jpg'),
+-('Realme', 'GT Neo 3', 38999.00, 15, 'realme_gtneo3.png');
+-
+--- Customers Table
+ CREATE TABLE IF NOT EXISTS customers (
+     id INT AUTO_INCREMENT PRIMARY KEY,
+     name VARCHAR(100) NOT NULL,
+     mobile_number VARCHAR(15) NOT NULL,
++    email VARCHAR(254),
+     aadhar_number VARCHAR(12),
+     address TEXT
+ );
+-
+--- Bills Table
+ CREATE TABLE IF NOT EXISTS bills (
+     id INT AUTO_INCREMENT PRIMARY KEY,
+     customer_id INT NOT NULL,
+     mobile_id INT NOT NULL,
+-    quantity INT NOT NULL,
++    quantity INT NOT NULL CHECK (quantity > 0),
++    unit_price DECIMAL(10,2) NOT NULL,
+     total_amount DECIMAL(15,2) NOT NULL,
+-    gst_percentage DECIMAL(5,2) DEFAULT 0,
+-    bill_date DATETIME DEFAULT CURRENT_TIMESTAMP,
+-    FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE,
+-    FOREIGN KEY (mobile_id) REFERENCES mobiles(id) ON DELETE CASCADE
++    gst_percentage DECIMAL(5,2) NOT NULL DEFAULT 0,
++    bill_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
++    status VARCHAR(15) NOT NULL DEFAULT 'ACTIVE',
++    FOREIGN KEY (customer_id) REFERENCES customers(id),
++    FOREIGN KEY (mobile_id) REFERENCES mobiles(id)
+ );
+-
+--- Accessories Table
+ CREATE TABLE IF NOT EXISTS accessories (
+     id INT AUTO_INCREMENT PRIMARY KEY,
+     name VARCHAR(100) NOT NULL,
+@@ -72,26 +44,14 @@ CREATE TABLE IF NOT EXISTS accessories (
+     type VARCHAR(50) NOT NULL,
+     watts INT,
+     compatible_model VARCHAR(100) NOT NULL,
+-    price DECIMAL(10,2) NOT NULL,
+-    stock INT NOT NULL
++    price DECIMAL(10,2) NOT NULL CHECK (price >= 0),
++    stock INT NOT NULL CHECK (stock >= 0)
+ );
+-
+--- Insert Sample Accessories
+-INSERT INTO accessories (name, brand, type, watts, compatible_model, price, stock) VALUES 
+-('20W USB-C Power Adapter', 'Apple', 'Charger', 20, 'iPhone 15', 1900.00, 50),
+-('AirPods Pro', 'Apple', 'Earphones', NULL, 'iPhone 15', 24900.00, 20),
+-('Clear Case with MagSafe', 'Apple', 'Case', NULL, 'iPhone 15', 4900.00, 30),
+-('80W SuperVOOC Charger', 'OnePlus', 'Charger', 80, 'OnePlus 11R', 2999.00, 40),
+-('Buds Pro 2', 'OnePlus', 'Earphones', NULL, 'OnePlus 11R', 11999.00, 15),
+-('Sandstone Bumper Case', 'OnePlus', 'Case', NULL, 'OnePlus 11R', 999.00, 50);
+-
+--- Bill Accessories Junction Table
+ CREATE TABLE IF NOT EXISTS bill_accessories (
+     id INT AUTO_INCREMENT PRIMARY KEY,
+     bill_id INT NOT NULL,
+     accessory_id INT NOT NULL,
+     price DECIMAL(10,2) NOT NULL,
+-    FOREIGN KEY (bill_id) REFERENCES bills(id) ON DELETE CASCADE,
+-    FOREIGN KEY (accessory_id) REFERENCES accessories(id) ON DELETE CASCADE
++    FOREIGN KEY (bill_id) REFERENCES bills(id),
++    FOREIGN KEY (accessory_id) REFERENCES accessories(id)
+ );
+-
+diff --git a/MobileShowroom/pom.xml b/MobileShowroom/pom.xml
+index 3d0bde2..00c96b6 100644
+--- a/MobileShowroom/pom.xml
++++ b/MobileShowroom/pom.xml
+@@ -12,12 +12,15 @@
+     <description>Professional full-stack web application</description>
+ 
+     <properties>
+-        <maven.compiler.source>1.8</maven.compiler.source>
+-        <maven.compiler.target>1.8</maven.compiler.target>
++        <maven.compiler.release>8</maven.compiler.release>
++
+         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+     </properties>
+ 
+     <dependencies>
++        <!-- Local demo database; no external database account is needed. -->
++        <dependency><groupId>com.h2database</groupId><artifactId>h2</artifactId><version>2.3.232</version></dependency>
++        <dependency><groupId>junit</groupId><artifactId>junit</artifactId><version>4.13.2</version><scope>test</scope></dependency>
+         <!-- Servlet API -->
+         <dependency>
+             <groupId>javax.servlet</groupId>
+@@ -91,6 +94,8 @@
+     <build>
+         <finalName>MobileShowroom</finalName>
+         <plugins>
++            <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version></plugin>
++            <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId><version>3.5.2</version></plugin>
+             <!-- Maven WAR Plugin -->
+             <plugin>
+                 <groupId>org.apache.maven.plugins</groupId>
+diff --git a/MobileShowroom/scripts/smoke-test.py b/MobileShowroom/scripts/smoke-test.py
+new file mode 100644
+index 0000000..beb8d3b
+--- /dev/null
++++ b/MobileShowroom/scripts/smoke-test.py
+@@ -0,0 +1,54 @@
++import urllib.request, urllib.parse, urllib.error, http.cookiejar, time, re, sys, zipfile, io
++if len(sys.argv)!=2 or not sys.argv[1].isdigit() or not 1 <= int(sys.argv[1]) <= 65535:
++    raise SystemExit('Usage: python3 scripts/smoke-test.py PORT (fresh local demo only)')
++base=f'http://127.0.0.1:{sys.argv[1]}/MobileShowroom/'
++class NoRedirect(urllib.request.HTTPRedirectHandler):
++    def redirect_request(self,*args,**kwargs): return None
++opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),NoRedirect())
++def req(path,data=None):
++    encoded=urllib.parse.urlencode(data,doseq=True).encode() if data is not None else None
++    try: res=opener.open(base+path,encoded,timeout=15)
++    except urllib.error.HTTPError as e: res=e
++    return res.code,res.headers,res.read()
++def check(cond,label):
++    assert cond,label
++    print('PASS:',label,flush=True)
++for _ in range(60):
++    try:
++        code,headers,body=req('login.jsp')
++        if code==200: break
++        print('waiting login:',code,flush=True)
++    except OSError: pass
++    time.sleep(.5)
++else: raise RuntimeError('Tomcat login not available')
++check(b'Local demo mode' in body,'Demo-mode banner present; no real database writes')
++check(b'name="csrf"' in body,'Login page renders with CSRF token')
++token=re.search(rb'name="csrf" value="([^"]+)"',body)[1].decode()
++status,headers,_=req('report.jsp');check(status==302 and 'login.jsp' in headers['Location'],'Unauthenticated report access redirects')
++status,_,_=req('LoginServlet',dict(username='admin',password='DemoOnly-2027!',csrf='invalid'));check(status==403,'Invalid CSRF rejected')
++status,headers,body=req('LoginServlet',dict(username='admin',password='DemoOnly-2027!',csrf=token));check(status==302 and 'dashboard.jsp' in headers['Location'],'Admin login accepted')
++for page in ['dashboard.jsp','addMobile.jsp','editMobile.jsp?id=3','billing.jsp','AccessoriesServlet','addAccessory.jsp','customers.jsp','report.jsp']:
++    status,_,body=req(page);check(status==200,'Renders '+page)
++    if page=='dashboard.jsp': token=re.search(rb'name="csrf" value="([^"]+)"',body)[1].decode()
++status,headers,_=req('MobileServlet',dict(action='add',brand='DemoBrand',model='SmokeModel',price='1234.56',quantity='5',image_url='logo.png',csrf=token));check(status==302 and 'msg=Mobile+saved' in headers['Location'],'Add inventory mobile')
++status,_,body=req('dashboard.jsp');check(b'SmokeModel' in body,'New mobile appears on dashboard')
++status,_,body=req('AccessoryServlet?action=get_by_model&model=iPhone%2015');check(status==200 and b'20W USB-C Power Adapter' in body,'Compatible accessory API returns sample item')
++status,headers,body=req('BillingServlet',dict(action='process',name='Demo Test',mobile='9999999999',email='buyer@example.com',address='Sample address',mobile_id='3',quantity='2',gst='18',accessoryIds=['1','1'],total_amount='1',csrf=token));check(status==302 and 'invoice.jsp?billId=' in headers['Location'],'Checkout succeeds with deliberately incorrect client total')
++bill=re.search(r'billId=(\d+)',headers['Location'])[1]
++status,_,body=req('invoice.jsp?billId='+bill);check(status==200 and b'Bill Generated Successfully' in body,'Invoice confirmation renders')
++status,_,body=req('report.jsp');check(b'193048.00' in body and b'Demo Test' in body,'Server recalculates invoice total')
++status,_,body=req('customers.jsp');check(b'Demo Test' in body,'Customer directory shows sale')
++status,headers,body=req('BillingServlet?action=download&billId='+bill);check(status==200 and body.startswith(b'%PDF'),'PDF download is valid')
++status,headers,body=req('ExportServlet');check(status==200 and zipfile.is_zipfile(io.BytesIO(body)),'Excel download is valid XLSX')
++status,_,body=req('editSale?id='+bill);check(status==200 and b'Demo Test' in body,'Edit sale page opens')
++status,headers,_=req('editSale',dict(id=bill,customerName='Demo Test',quantity='1',csrf=token));check(status==302 and 'success' in headers['Location'],'Revise quantity')
++status,_,body=req('report.jsp');check(b'98766.00' in body,'Revised invoice total correct')
++status,_,_=req('deleteSale?id='+bill);check(status==405,'GET cancellation forbidden')
++status,headers,_=req('deleteSale',dict(id=bill,csrf=token));check(status==302 and 'success' in headers['Location'],'Cancellation executes')
++status,_,body=req('report.jsp');check(b'CANCELLED' in body,'Cancellation retains invoice record')
++status,_,body=req('dashboard.jsp');check(b'Stock: 25 units | Product ID: 3' in body,'Mobile stock restored')
++status,_,body=req('AccessoryServlet?action=get_by_model&model=iPhone%2015');check(re.search(rb'"stock"\s*:\s*50',body) is not None,'Accessory stock restored')
++status,_,_=req('invoice.jsp?billId=9999999999999999');check(status==400,'Malformed invoice ID rejected')
++status,headers,_=req('LogoutServlet',dict(csrf=token));check(status==302 and 'login.jsp' in headers['Location'],'Logout')
++status,headers,_=req('report.jsp');check(status==302 and 'login.jsp' in headers['Location'],'Protected page blocked following logout')
++print('ALL SMOKE CHECKS PASSED')
+diff --git a/MobileShowroom/src/main/java/com/showroom/controller/AccessoryServlet.java b/MobileShowroom/src/main/java/com/showroom/controller/AccessoryServlet.java
+index 05a3f27..d16ee90 100644
+--- a/MobileShowroom/src/main/java/com/showroom/controller/AccessoryServlet.java
++++ b/MobileShowroom/src/main/java/com/showroom/controller/AccessoryServlet.java
+@@ -1,66 +1,36 @@
+ package com.showroom.controller;
+-
+ import com.showroom.dao.AccessoryDAO;
+ import com.showroom.model.Accessory;
+-
+-import javax.servlet.ServletException;
+-import javax.servlet.annotation.WebServlet;
+-import javax.servlet.http.HttpServlet;
+-import javax.servlet.http.HttpServletRequest;
+-import javax.servlet.http.HttpServletResponse;
+-import java.io.IOException;
+-
++import com.showroom.util.Inputs;
+ import com.google.gson.Gson;
+-import java.io.PrintWriter;
+-import java.util.List;
+-
++import java.math.BigDecimal;
++import java.io.IOException;
++import javax.servlet.annotation.WebServlet;
++import javax.servlet.http.*;
+ @WebServlet("/AccessoryServlet")
+ public class AccessoryServlet extends HttpServlet {
+-    private static final long serialVersionUID = 1L;
+-
+-    protected void doGet(HttpServletRequest request, HttpServletResponse response)
+-            throws ServletException, IOException {
+-        String action = request.getParameter("action");
+-        if ("get_by_model".equals(action)) {
+-            String model = request.getParameter("model");
+-            AccessoryDAO dao = new AccessoryDAO();
+-            List<Accessory> accessories = dao.getAccessoriesByModel(model);
+-            
+-            response.setContentType("application/json");
+-            response.setCharacterEncoding("UTF-8");
+-            
+-            PrintWriter out = response.getWriter();
+-            Gson gson = new Gson();
+-            out.print(gson.toJson(accessories));
+-            out.flush();
+-        }
++    protected void doGet(HttpServletRequest r,HttpServletResponse s)throws IOException{
++        if(!"get_by_model".equals(r.getParameter("action"))){s.sendError(400);return;}
++        s.setContentType("application/json;charset=UTF-8");
++        s.getWriter().print(new Gson().toJson(new AccessoryDAO().getAccessoriesByModel(r.getParameter("model"))));
+     }
+-
+-    protected void doPost(HttpServletRequest request, HttpServletResponse response)
+-            throws ServletException, IOException {
+-        String action = request.getParameter("action");
+-        if ("add".equals(action)) {
+-            String name = request.getParameter("name");
+-            String brand = request.getParameter("brand");
+-            String type = request.getParameter("type");
+-            String wattsStr = request.getParameter("watts");
+-            Integer watts = null;
+-            if (wattsStr != null && !wattsStr.trim().isEmpty()) {
+-                watts = Integer.parseInt(wattsStr);
+-            }
+-            String model = request.getParameter("model");
+-            double price = Double.parseDouble(request.getParameter("price"));
+-            int stock = Integer.parseInt(request.getParameter("stock"));
+-
+-            Accessory accessory = new Accessory(0, name, brand, type, watts, model, price, stock);
+-            AccessoryDAO dao = new AccessoryDAO();
+-            boolean added = dao.addAccessory(accessory);
+-
+-            if (added) {
+-                response.sendRedirect("addAccessory.jsp?msg=Accessory Added Successfully");
+-            } else {
+-                response.sendRedirect("addAccessory.jsp?error=Failed to Add Accessory");
+-            }
+-        }
++    protected void doPost(HttpServletRequest r,HttpServletResponse s)throws IOException{
++        try {
++            AccessoryDAO dao=new AccessoryDAO();
++            if("stock".equals(r.getParameter("action"))) {
++                int id=Inputs.integer(r.getParameter("id"),1,Integer.MAX_VALUE,"accessory");
++                int stock=Inputs.integer(r.getParameter("stock"),0,1000000,"stock");
++                if(!dao.setStock(id,stock))throw new IllegalArgumentException("Accessory not found.");
++            }else if("add".equals(r.getParameter("action"))){
++                String watts=r.getParameter("watts");
++                Accessory a=new Accessory(0,Inputs.text(r.getParameter("name"),100,"name"),Inputs.text(r.getParameter("brand"),100,"brand"),
++                    Inputs.text(r.getParameter("type"),50,"type"),watts==null||watts.trim().isEmpty()?null:Inputs.integer(watts,0,1000,"watts"),
++                    Inputs.text(r.getParameter("model"),100,"compatible model"),
++                    Inputs.decimal(r.getParameter("price"),BigDecimal.ZERO,new BigDecimal("99999999.99"),"price").doubleValue(),
++                    Inputs.integer(r.getParameter("stock"),0,1000000,"stock"));
++                if(!dao.addAccessory(a))throw new IllegalArgumentException("Accessory could not be saved.");
++            }else{s.sendError(400);return;}
++            s.sendRedirect("AccessoriesServlet?msg=Accessory+saved");
++        }catch(IllegalArgumentException e){s.sendRedirect("AccessoriesServlet?error="+java.net.URLEncoder.encode(e.getMessage(),"UTF-8"));}
+     }
+ }
+diff --git a/MobileShowroom/src/main/java/com/showroom/controller/BillingServlet.java b/MobileShowroom/src/main/java/com/showroom/controller/BillingServlet.java
+index 776fa9c..d0417ad 100644
+--- a/MobileShowroom/src/main/java/com/showroom/controller/BillingServlet.java
++++ b/MobileShowroom/src/main/java/com/showroom/controller/BillingServlet.java
+@@ -1,345 +1,54 @@
+ package com.showroom.controller;
+ 
+-import com.itextpdf.text.*;
+-import com.itextpdf.text.pdf.PdfPCell;
+-import com.itextpdf.text.pdf.PdfPTable;
+-import com.itextpdf.text.pdf.PdfWriter;
+-import com.showroom.dao.AccessoryDAO;
+-import com.showroom.dao.BillDAO;
+-import com.showroom.dao.CustomerDAO;
+-import com.showroom.dao.MobileDAO;
+-import com.showroom.model.Accessory;
+-import com.showroom.model.Bill;
+-import com.showroom.model.Customer;
+-import com.showroom.model.Mobile;
+-import com.showroom.util.EmailService;
+-import com.showroom.util.InvoiceGenerator;
+-
+-import java.util.List;
+-import javax.servlet.ServletException;
+-import javax.servlet.annotation.WebServlet;
+-import javax.servlet.http.HttpServlet;
+-import javax.servlet.http.HttpServletRequest;
+-import javax.servlet.http.HttpServletResponse;
++import com.showroom.dao.*;
++import com.showroom.model.*;
++import com.showroom.service.SalesService;
++import com.showroom.util.*;
++import java.math.BigDecimal;
++import java.util.*;
+ import java.io.IOException;
+-import java.io.OutputStream;
+-import java.text.SimpleDateFormat;
+-import java.util.Date;
++import javax.servlet.*;
++import javax.servlet.annotation.WebServlet;
++import javax.servlet.http.*;
+ 
+ @WebServlet("/BillingServlet")
+ public class BillingServlet extends HttpServlet {
+-    private static final long serialVersionUID = 1L;
+-    private CustomerDAO customerDAO;
+-    private MobileDAO mobileDAO;
+-    private BillDAO billDAO;
+-
+-    public void init() {
+-        customerDAO = new CustomerDAO();
+-        mobileDAO = new MobileDAO();
+-        billDAO = new BillDAO();
+-    }
+-
+-    protected void doPost(HttpServletRequest request, HttpServletResponse response)
+-            throws ServletException, IOException {
+-        
+-        String action = request.getParameter("action");
+-        if ("process".equals(action)) {
+-            try {
+-                // Customer Details
+-                String name = request.getParameter("name");
+-                String mobileNumber = request.getParameter("mobile");
+-                String email = request.getParameter("email");
+-                String aadhar = request.getParameter("aadhar");
+-                String address = request.getParameter("address");
+-
+-                if (name == null || name.trim().isEmpty() || mobileNumber == null || mobileNumber.trim().isEmpty() || email == null || email.trim().isEmpty()) {
+-                    throw new Exception("Customer Name, Mobile Number, and Email are required.");
+-                }
+-
+-                Customer customer = new Customer(0, name, mobileNumber, email, aadhar, address);
+-                int customerId = customerDAO.addCustomerAndGetId(customer);
+-                
+-                if (customerId <= 0) {
+-                    throw new Exception("Database Error: Failed to save customer details.");
+-                }
+-
+-                // Bill Details
+-                String mobileIdStr = request.getParameter("mobile_id");
+-                if (mobileIdStr == null || mobileIdStr.trim().isEmpty()) {
+-                    throw new Exception("Please select a mobile model.");
+-                }
+-                int mobileId = Integer.parseInt(mobileIdStr);
+-                
+-                int quantity = 1;
+-                try {
+-                    quantity = Integer.parseInt(request.getParameter("quantity"));
+-                    if (quantity < 1) throw new Exception("Quantity must be at least 1");
+-                } catch (NumberFormatException e) {
+-                    throw new Exception("Invalid quantity value.");
+-                }
+-                
+-                double totalAmount = 0.0;
+-                try {
+-                    totalAmount = Double.parseDouble(request.getParameter("total_amount"));
+-                } catch (NumberFormatException e) {
+-                    throw new Exception("Invalid total amount. Please check product selection." + request.getParameter("total_amount"));
+-                }
+-
+-                double gstPercentage = 0;
++    protected void doPost(HttpServletRequest request,HttpServletResponse response)throws IOException {
++        if(!"process".equals(request.getParameter("action"))){response.sendError(400);return;}
++        try {
++            int mobile=Inputs.integer(request.getParameter("mobile_id"),1,Integer.MAX_VALUE,"mobile");
++            int qty=Inputs.integer(request.getParameter("quantity"),1,10000,"quantity");
++            BigDecimal gst=Inputs.decimal(request.getParameter("gst"),BigDecimal.ZERO,new BigDecimal("100"),"GST");
++            List<Integer> selected=new ArrayList<>();
++            String[] ids=request.getParameterValues("accessoryIds");
++            if(ids!=null) for(String id:ids) selected.add(Inputs.integer(id,1,Integer.MAX_VALUE,"accessory"));
++            int billId=SalesService.checkout(request.getParameter("name"),request.getParameter("mobile"),
++                request.getParameter("email"),request.getParameter("address"),mobile,qty,gst,selected);
++            // Sending is optional and never part of the inventory transaction.
++            String mailResult="skipped";
++            if(!DBConnection.isDemo() && "yes".equals(request.getParameter("email_invoice"))) {
+                 try {
+-                    if (request.getParameter("gst") != null && !request.getParameter("gst").isEmpty()) {
+-                        gstPercentage = Double.parseDouble(request.getParameter("gst"));
+-                    }
+-                } catch (Exception ignored) {}
+-
+-                if (mobileDAO.updateStock(mobileId, quantity)) {
+-                    Bill bill = new Bill(0, customerId, mobileId, quantity, totalAmount, gstPercentage, null);
+-                    int billId = billDAO.addBillAndGetId(bill);
+-
+-                    if (billId > 0) {
+-                        // Process Accessories Linkage & Stock Deduction
+-                        String[] accessoryIds = request.getParameterValues("accessoryIds");
+-                        if (accessoryIds != null) {
+-                            AccessoryDAO accDAO = new AccessoryDAO();
+-                            for (String accIdStr : accessoryIds) {
+-                                try {
+-                                    int accId = Integer.parseInt(accIdStr);
+-                                    Accessory acc = accDAO.getAccessoryById(accId);
+-                                    if (acc != null && acc.getStock() > 0) {
+-                                        accDAO.updateStock(accId, 1);
+-                                        accDAO.linkAccessoryToBill(billId, accId, acc.getPrice());
+-                                    }
+-                                } catch (Exception ignored) {}
+-                            }
+-                        }
+-                        // Send Email Real-time
+-                        boolean emailSent = false;
+-                        try {
+-                            byte[] pdfBytes = InvoiceGenerator.generateInvoicePDF(billId, getServletContext());
+-                            emailSent = EmailService.sendInvoiceEmail(customer.getEmail(), customer.getName(), pdfBytes, billId);
+-                        } catch (Exception e) {
+-                            e.printStackTrace();
+-                            System.err.println("Error generating PDF for email attachment.");
+-                        }
+-
+-                        if (emailSent) {
+-                            response.sendRedirect("invoice.jsp?billId=" + billId + "&emailSent=true");
+-                        } else {
+-                            response.sendRedirect("invoice.jsp?billId=" + billId + "&emailSent=false");
+-                        }
+-                    } else {
+-                        throw new Exception("Bill Generation Failed in Database.");
+-                    }
+-                } else {
+-                    throw new Exception("Insufficient Stock for the selected mobile.");
+-                }
+-            } catch (Exception e) {
+-                e.printStackTrace();
+-                String errorMsg = e.getMessage() != null ? e.getMessage() : "Unknown Error Ocurred";
+-                response.sendRedirect("billing.jsp?error=" + java.net.URLEncoder.encode(errorMsg, "UTF-8"));
++                    Bill b=new BillDAO().getBillById(billId);
++                    Customer c=new CustomerDAO().getCustomerById(b.getCustomerId());
++                    if(c.getEmail()!=null) mailResult=String.valueOf(EmailService.sendInvoiceEmail(c.getEmail(),c.getName(),
++                        InvoiceGenerator.generateInvoicePDF(billId,getServletContext()),billId));
++                }catch(Exception e){mailResult="false";getServletContext().log("Invoice email did not complete.");}
+             }
+-        }
++            response.sendRedirect("invoice.jsp?billId="+billId+"&emailSent="+mailResult);
++        }catch(IllegalArgumentException e){response.sendRedirect("billing.jsp?error="+java.net.URLEncoder.encode(e.getMessage(),"UTF-8"));}
++        catch(Exception e){getServletContext().log("Billing transaction failed.",e);response.sendRedirect("billing.jsp?error=Unable+to+save+invoice");}
+     }
+-
+-    protected void doGet(HttpServletRequest request, HttpServletResponse response)
+-            throws ServletException, IOException {
+-        String action = request.getParameter("action");
+-        if ("download".equals(action)) {
+-            int billId = Integer.parseInt(request.getParameter("billId"));
+-            Bill bill = billDAO.getBillById(billId);
+-            
+-            if (bill != null) {
+-                Customer customer = customerDAO.getCustomerById(bill.getCustomerId());
+-                Mobile mobile = mobileDAO.getMobileById(bill.getMobileId());
+-                
+-                response.setContentType("application/pdf");
+-                response.setHeader("Content-Disposition", "attachment; filename=\"Invoice_" + billId + ".pdf\"");
+-                
+-                try {
+-                    Document document = new Document();
+-                    PdfWriter writer = PdfWriter.getInstance(document, response.getOutputStream());
+-                    document.open();
+-                    
+-                    // Add Background Watermark Image
+-                    try {
+-                        String imgPath = mobile.getImageUrl();
+-                        Image img;
+-                        if (imgPath != null && imgPath.toLowerCase().startsWith("http")) {
+-                            img = Image.getInstance(new java.net.URL(imgPath));
+-                        } else {
+-                            imgPath = getServletContext().getRealPath("/images/" + imgPath);
+-                            img = Image.getInstance(imgPath);
+-                        }
+-                        
+-                        // Scale and position the watermark in the center
+-                        float width = document.getPageSize().getWidth();
+-                        float height = document.getPageSize().getHeight();
+-                        img.scaleToFit(400, 500);
+-                        img.setAbsolutePosition((width - img.getScaledWidth()) / 2, (height - img.getScaledHeight()) / 2);
+-                        
+-                        // Make it transparent (watermark effect)
+-                        com.itextpdf.text.pdf.PdfContentByte canvas = writer.getDirectContentUnder();
+-                        com.itextpdf.text.pdf.PdfGState state = new com.itextpdf.text.pdf.PdfGState();
+-                        state.setFillOpacity(0.15f); // 15% opacity
+-                        canvas.setGState(state);
+-                        canvas.addImage(img);
+-                    } catch (Exception watermarkEx) {
+-                        System.out.println("Could not load watermark image: " + watermarkEx.getMessage());
+-                        // Proceed without watermark if image fails to load
+-                    }
+-                    
+-                    // Header Table (Company Name + Logo)
+-                    PdfPTable headerTable = new PdfPTable(2);
+-                    headerTable.setWidthPercentage(100);
+-                    headerTable.setWidths(new float[]{3f, 1f});
+-
+-                    PdfPCell leftCell = new PdfPCell();
+-                    leftCell.setBorder(Rectangle.NO_BORDER);
+-                    Font companyFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 24, BaseColor.BLUE);
+-                    Font taglineFont = FontFactory.getFont(FontFactory.HELVETICA_OBLIQUE, 12, BaseColor.DARK_GRAY);
+-                    leftCell.addElement(new Paragraph("TILLU GADGETS", companyFont));
+-                    leftCell.addElement(new Paragraph("Smart Deals, Smart Gadgets", taglineFont));
+-                    headerTable.addCell(leftCell);
+-
+-                    PdfPCell rightCell = new PdfPCell();
+-                    rightCell.setBorder(Rectangle.NO_BORDER);
+-                    rightCell.setHorizontalAlignment(Element.ALIGN_RIGHT);
+-                    try {
+-                        String logoPath = getServletContext().getRealPath("/images/tillu_logo.png");
+-                        Image logo = Image.getInstance(logoPath);
+-                        logo.scaleToFit(80, 80);
+-                        logo.setAlignment(Element.ALIGN_RIGHT);
+-                        rightCell.addElement(logo);
+-                    } catch (Exception logoEx) {
+-                        System.out.println("Could not load logo image: " + logoEx.getMessage());
+-                    }
+-                    headerTable.addCell(rightCell);
+-                    document.add(headerTable);
+-
+-                    // Horizontal Line
+-                    document.add(new Paragraph(" "));
+-                    com.itextpdf.text.pdf.draw.LineSeparator separator = new com.itextpdf.text.pdf.draw.LineSeparator();
+-                    separator.setLineColor(BaseColor.LIGHT_GRAY);
+-                    document.add(new Chunk(separator));
+-                    document.add(new Paragraph(" "));
+-
+-                    // Invoice Title
+-                    Font invoiceTitleFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 18, BaseColor.BLACK);
+-                    Paragraph invoiceTitle = new Paragraph("INVOICE", invoiceTitleFont);
+-                    invoiceTitle.setAlignment(Element.ALIGN_CENTER);
+-                    document.add(invoiceTitle);
+-                    document.add(new Paragraph(" "));
+-                    
+-                    // Invoice & Customer Details
+-                    Font regularFont = FontFactory.getFont(FontFactory.HELVETICA, 11, BaseColor.BLACK);
+-                    document.add(new Paragraph("Invoice No: #" + billId, regularFont));
+-                    document.add(new Paragraph("Date: " + new SimpleDateFormat("dd-MMM-yyyy").format(new Date()), regularFont));
+-                    document.add(new Paragraph(" ", regularFont));
+-                    document.add(new Paragraph("Bill To:", FontFactory.getFont(FontFactory.HELVETICA_BOLD, 11, BaseColor.BLACK)));
+-                    document.add(new Paragraph("Name: " + customer.getName(), regularFont));
+-                    document.add(new Paragraph("Mobile: " + customer.getMobileNumber(), regularFont));
+-                    document.add(new Paragraph("Address: " + customer.getAddress(), regularFont));
+-                    document.add(new Paragraph(" "));
+-                    document.add(new Chunk(separator));
+-                    
+-                    // Item Table
+-                    document.add(new Paragraph(" "));
+-                    PdfPTable table = new PdfPTable(4);
+-                    table.setWidthPercentage(100);
+-                    table.addCell("Brand");
+-                    table.addCell("Model");
+-                    table.addCell("Quantity");
+-                    table.addCell("Amount (INR)");
+-                    
+-                    table.addCell(mobile.getBrand());
+-                    table.addCell(mobile.getModel());
+-                    table.addCell(String.valueOf(bill.getQuantity()));
+-                    table.addCell(String.format("Rs. %.2f", (mobile.getPrice() * bill.getQuantity())));
+-                    
+-                    document.add(table);
+-                    
+-                    // Fetch and Add Accessories Table if applicable
+-                    AccessoryDAO accDAO = new AccessoryDAO();
+-                    List<Accessory> accList = accDAO.getAccessoriesByBillId(billId);
+-                    
+-                    if (!accList.isEmpty()) {
+-                        document.add(new Paragraph(" "));
+-                        document.add(new Paragraph("Accessories Attached:", FontFactory.getFont(FontFactory.HELVETICA_BOLD, 11, BaseColor.DARK_GRAY)));
+-                        
+-                        PdfPTable accTable = new PdfPTable(3);
+-                        accTable.setWidthPercentage(100);
+-                        accTable.setWidths(new float[]{3f, 1f, 1f});
+-                        
+-                        for (Accessory acc : accList) {
+-                            String nameDesc = acc.getName() + " (" + acc.getType() + ")";
+-                            if (acc.getWatts() != null && acc.getWatts() > 0) {
+-                                nameDesc += " - " + acc.getWatts() + "W";
+-                            }
+-                            
+-                            PdfPCell cellName = new PdfPCell(new Phrase(" - " + nameDesc));
+-                            cellName.setBorder(Rectangle.NO_BORDER);
+-                            accTable.addCell(cellName);
+-                            
+-                            PdfPCell cellQty = new PdfPCell(new Phrase(" "));
+-                            cellQty.setBorder(Rectangle.NO_BORDER);
+-                            accTable.addCell(cellQty);
+-                            
+-                            PdfPCell cellPrice = new PdfPCell(new Phrase(String.format("Rs. %.2f", acc.getPrice())));
+-                            cellPrice.setBorder(Rectangle.NO_BORDER);
+-                            cellPrice.setHorizontalAlignment(Element.ALIGN_RIGHT);
+-                            accTable.addCell(cellPrice);
+-                        }
+-                        document.add(accTable);
+-                    }
+-                    
+-                    // Horizontal Line Before Summary
+-                    document.add(new Paragraph(" "));
+-                    document.add(new Chunk(separator));
+-                    
+-                    // Subtotal & GST Calculation
+-                    double subtotal = bill.getTotalAmount() / (1 + (bill.getGstPercentage() / 100));
+-                    double gstAmount = bill.getTotalAmount() - subtotal;
+-                    
+-                    document.add(new Paragraph(" "));
+-                    
+-                    PdfPTable summaryTable = new PdfPTable(2);
+-                    summaryTable.setWidthPercentage(40);
+-                    summaryTable.setHorizontalAlignment(Element.ALIGN_RIGHT);
+-                    
+-                    PdfPCell subLabel = new PdfPCell(new Phrase("Subtotal:"));
+-                    subLabel.setBorder(Rectangle.NO_BORDER);
+-                    summaryTable.addCell(subLabel);
+-                    
+-                    PdfPCell subCell = new PdfPCell(new Phrase(String.format("Rs. %.2f", subtotal)));
+-                    subCell.setHorizontalAlignment(Element.ALIGN_RIGHT);
+-                    subCell.setBorder(Rectangle.NO_BORDER);
+-                    summaryTable.addCell(subCell);
+-                    
+-                    PdfPCell gstLabel = new PdfPCell(new Phrase(String.format("GST (%.2f%%):", bill.getGstPercentage())));
+-                    gstLabel.setBorder(Rectangle.NO_BORDER);
+-                    summaryTable.addCell(gstLabel);
+-                    
+-                    PdfPCell gstCell = new PdfPCell(new Phrase(String.format("Rs. %.2f", gstAmount)));
+-                    gstCell.setHorizontalAlignment(Element.ALIGN_RIGHT);
+-                    gstCell.setBorder(Rectangle.NO_BORDER);
+-                    summaryTable.addCell(gstCell);
+-
+-                    document.add(summaryTable);
+-                    document.add(new Paragraph(" "));
+-                    
+-                    Font totalFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 14, BaseColor.RED);
+-                    Paragraph total = new Paragraph(String.format("Final Total: Rs. %.2f", bill.getTotalAmount()), totalFont);
+-                    total.setAlignment(Element.ALIGN_RIGHT);
+-                    document.add(total);
+-                    
+-                    document.add(new Paragraph(" "));
+-                    document.add(new Paragraph("Thank you for your purchase!"));
+-                    
+-                    document.close();
+-                } catch (Exception e) {
+-                    e.printStackTrace();
+-                }
+-            }
+-        }
++    protected void doGet(HttpServletRequest request,HttpServletResponse response)throws IOException {
++        if(!"download".equals(request.getParameter("action"))){response.sendError(400);return;}
++        try {
++            int id=Inputs.integer(request.getParameter("billId"),1,Integer.MAX_VALUE,"invoice");
++            if(new BillDAO().getBillById(id)==null){response.sendError(404);return;}
++            byte[] pdf=InvoiceGenerator.generateInvoicePDF(id,getServletContext());
++            response.setContentType("application/pdf");
++            response.setHeader("Content-Disposition","attachment; filename=\"Invoice_"+id+".pdf\"");
++            response.setContentLength(pdf.length);
++            response.getOutputStream().write(pdf);
++        }catch(IllegalArgumentException e){response.sendError(400);}
++        catch(Exception e){getServletContext().log("Invoice download failed",e);response.sendError(500,"Invoice could not be generated");}
+     }
+ }
+diff --git a/MobileShowroom/src/main/java/com/showroom/controller/DeleteMobileServlet.java b/MobileShowroom/src/main/java/com/showroom/controller/DeleteMobileServlet.java
+index 44be50e..6784d6c 100644
+--- a/MobileShowroom/src/main/java/com/showroom/controller/DeleteMobileServlet.java
++++ b/MobileShowroom/src/main/java/com/showroom/controller/DeleteMobileServlet.java
+@@ -13,7 +13,7 @@ import java.io.IOException;
+ public class DeleteMobileServlet extends HttpServlet {
+     private static final long serialVersionUID = 1L;
+ 
+-    protected void doGet(HttpServletRequest request, HttpServletResponse response)
++    protected void doPost(HttpServletRequest request, HttpServletResponse response)
+             throws ServletException, IOException {
+         String idParam = request.getParameter("id");
+         if (idParam != null && !idParam.isEmpty()) {
+@@ -24,7 +24,7 @@ public class DeleteMobileServlet extends HttpServlet {
+                 if (isDeleted) {
+                     response.sendRedirect("dashboard.jsp?msg=Mobile Deleted Successfully");
+                 } else {
+-                    response.sendRedirect("dashboard.jsp?msg=Found an issue deleting Mobile");
++                    response.sendRedirect("dashboard.jsp?msg=Cannot delete a mobile with invoices");
+                 }
+             } catch (Exception e) {
+                 e.printStackTrace();
+diff --git a/MobileShowroom/src/main/java/com/showroom/controller/DeleteSaleServlet.java b/MobileShowroom/src/main/java/com/showroom/controller/DeleteSaleServlet.java
+index c0d71b7..e775a23 100644
+--- a/MobileShowroom/src/main/java/com/showroom/controller/DeleteSaleServlet.java
++++ b/MobileShowroom/src/main/java/com/showroom/controller/DeleteSaleServlet.java
+@@ -1,26 +1,14 @@
+ package com.showroom.controller;
+-
+-import com.showroom.dao.BillDAO;
+-
+-import javax.servlet.ServletException;
++import com.showroom.service.SalesService;
++import com.showroom.util.Inputs;
+ import javax.servlet.annotation.WebServlet;
+-import javax.servlet.http.HttpServlet;
+-import javax.servlet.http.HttpServletRequest;
+-import javax.servlet.http.HttpServletResponse;
++import javax.servlet.http.*;
+ import java.io.IOException;
+-
+ @WebServlet("/deleteSale")
+ public class DeleteSaleServlet extends HttpServlet {
+-    private static final long serialVersionUID = 1L;
+-
+-    protected void doGet(HttpServletRequest request, HttpServletResponse response)
+-            throws ServletException, IOException {
+-        String idParam = request.getParameter("id");
+-        if (idParam != null && !idParam.isEmpty()) {
+-            int id = Integer.parseInt(idParam);
+-            BillDAO billDAO = new BillDAO();
+-            billDAO.deleteBill(id);
+-        }
+-        response.sendRedirect("report.jsp");
++    protected void doPost(HttpServletRequest r,HttpServletResponse s)throws IOException{
++        try {SalesService.cancel(Inputs.integer(r.getParameter("id"),1,Integer.MAX_VALUE,"invoice"));
++            s.sendRedirect("report.jsp?success=Sale+cancelled+and+stock+restored");
++        }catch(Exception e){s.sendRedirect("report.jsp?error=Cancellation+failed");}
+     }
+ }
+diff --git a/MobileShowroom/src/main/java/com/showroom/controller/EditSaleServlet.java b/MobileShowroom/src/main/java/com/showroom/controller/EditSaleServlet.java
+index 5dda049..456dd90 100644
+--- a/MobileShowroom/src/main/java/com/showroom/controller/EditSaleServlet.java
++++ b/MobileShowroom/src/main/java/com/showroom/controller/EditSaleServlet.java
+@@ -1,54 +1,29 @@
+ package com.showroom.controller;
+-
+ import com.showroom.dao.BillDAO;
+ import com.showroom.model.Bill;
+-
+-import javax.servlet.ServletException;
++import com.showroom.service.SalesService;
++import com.showroom.util.Inputs;
++import javax.servlet.*;
+ import javax.servlet.annotation.WebServlet;
+-import javax.servlet.http.HttpServlet;
+-import javax.servlet.http.HttpServletRequest;
+-import javax.servlet.http.HttpServletResponse;
++import javax.servlet.http.*;
+ import java.io.IOException;
+ 
+ @WebServlet("/editSale")
+ public class EditSaleServlet extends HttpServlet {
+-    private static final long serialVersionUID = 1L;
+-
+-    protected void doGet(HttpServletRequest request, HttpServletResponse response)
+-            throws ServletException, IOException {
+-        String idParam = request.getParameter("id");
+-        if (idParam != null && !idParam.isEmpty()) {
+-            int id = Integer.parseInt(idParam);
+-            BillDAO billDAO = new BillDAO();
+-            Bill bill = billDAO.getBillById(id);
+-            if (bill != null) {
+-                // To display full information in the form, we should fetch it with all details.
+-                // Since getBillById merely gets basic ints, we need the customer name. 
+-                // Let's use the list to find it, or we could add another DAO method.
+-                // But the user can also just see what they are updating, or we can fetch the customer from CustomerDAO.
++    protected void doGet(HttpServletRequest r,HttpServletResponse s)throws ServletException,IOException{
++        try {
++            int id=Inputs.integer(r.getParameter("id"),1,Integer.MAX_VALUE,"invoice");
++            for(Bill b:new BillDAO().getAllBills()) if(b.getId()==id && "ACTIVE".equals(b.getStatus())) {
++                r.setAttribute("sale",b);r.getRequestDispatcher("editSaleReport.jsp").forward(r,s);return;
+             }
+-            // For simplicity, let's look up the bill from getAllBills() so we get the JOINed data (customer name).
+-            for (Bill b : billDAO.getAllBills()) {
+-                if (b.getId() == id) {
+-                    request.setAttribute("sale", b);
+-                    request.getRequestDispatcher("editSaleReport.jsp").forward(request, response);
+-                    return;
+-                }
+-            }
+-        }
+-        response.sendRedirect("report.jsp");
++            s.sendError(404);
++        }catch(IllegalArgumentException e){s.sendError(400);}
+     }
+-
+-    protected void doPost(HttpServletRequest request, HttpServletResponse response)
+-            throws ServletException, IOException {
+-        int id = Integer.parseInt(request.getParameter("id"));
+-        String customerName = request.getParameter("customerName");
+-        int quantity = Integer.parseInt(request.getParameter("quantity"));
+-        double totalAmount = Double.parseDouble(request.getParameter("totalAmount"));
+-
+-        BillDAO billDAO = new BillDAO();
+-        billDAO.updateBillAndCustomer(id, customerName, quantity, totalAmount);
+-        
+-        response.sendRedirect("report.jsp?success=Sale updated successfully");
++    protected void doPost(HttpServletRequest r,HttpServletResponse s)throws IOException{
++        try{
++            SalesService.revise(Inputs.integer(r.getParameter("id"),1,Integer.MAX_VALUE,"invoice"),
++               r.getParameter("customerName"),Inputs.integer(r.getParameter("quantity"),1,10000,"quantity"));
++            s.sendRedirect("report.jsp?success=Sale+updated");
++        }catch(Exception e){s.sendRedirect("report.jsp?error=Sale+not+updated.+Check+stock+and+quantity.");}
+     }
+ }
+diff --git a/MobileShowroom/src/main/java/com/showroom/controller/ExportServlet.java b/MobileShowroom/src/main/java/com/showroom/controller/ExportServlet.java
+index a2478ae..87970f6 100644
+--- a/MobileShowroom/src/main/java/com/showroom/controller/ExportServlet.java
++++ b/MobileShowroom/src/main/java/com/showroom/controller/ExportServlet.java
+@@ -35,7 +35,7 @@ public class ExportServlet extends HttpServlet {
+             
+             // Header Row
+             Row headerRow = sheet.createRow(0);
+-            String[] columns = {"Bill ID", "Customer Name", "Customer Mobile", "Brand", "Model", "Price", "Quantity", "Total Amount (INR)", "Date"};
++            String[] columns = {"Bill ID", "Customer Name", "Customer Mobile", "Brand", "Model", "Price", "Quantity", "Total Amount (INR)", "Date", "Status"};
+             
+             CellStyle headerStyle = workbook.createCellStyle();
+             Font font = workbook.createFont();
+@@ -61,6 +61,7 @@ public class ExportServlet extends HttpServlet {
+                 row.createCell(6).setCellValue(bill.getQuantity());
+                 row.createCell(7).setCellValue(bill.getTotalAmount());
+                 row.createCell(8).setCellValue(bill.getBillDate().toString());
++                row.createCell(9).setCellValue(bill.getStatus());
+             }
+             
+             // Auto size columns
+diff --git a/MobileShowroom/src/main/java/com/showroom/controller/LoginServlet.java b/MobileShowroom/src/main/java/com/showroom/controller/LoginServlet.java
+index b5b9d53..c9bda6f 100644
+--- a/MobileShowroom/src/main/java/com/showroom/controller/LoginServlet.java
++++ b/MobileShowroom/src/main/java/com/showroom/controller/LoginServlet.java
+@@ -25,14 +25,15 @@ public class LoginServlet extends HttpServlet {
+         String username = request.getParameter("username");
+         String password = request.getParameter("password");
+ 
+-        System.out.println(username + " " + password);
+ 
+         User u = new User();
+         u.setUsername(username);
+         u.setPassword(password);
+ 
+         if (userDAO.validate(u)) {
++            request.changeSessionId();
+             HttpSession session = request.getSession();
++            session.setMaxInactiveInterval(1800);
+             session.setAttribute("admin", username);
+             response.sendRedirect("dashboard.jsp");
+         } else {
+diff --git a/MobileShowroom/src/main/java/com/showroom/controller/LogoutServlet.java b/MobileShowroom/src/main/java/com/showroom/controller/LogoutServlet.java
+index 1c79975..a2a9bc0 100644
+--- a/MobileShowroom/src/main/java/com/showroom/controller/LogoutServlet.java
++++ b/MobileShowroom/src/main/java/com/showroom/controller/LogoutServlet.java
+@@ -12,7 +12,7 @@ import java.io.IOException;
+ public class LogoutServlet extends HttpServlet {
+     private static final long serialVersionUID = 1L;
+ 
+-    protected void doGet(HttpServletRequest request, HttpServletResponse response)
++    protected void doPost(HttpServletRequest request, HttpServletResponse response)
+             throws ServletException, IOException {
+         HttpSession session = request.getSession(false);
+         if (session != null) {
+diff --git a/MobileShowroom/src/main/java/com/showroom/controller/MobileServlet.java b/MobileShowroom/src/main/java/com/showroom/controller/MobileServlet.java
+index 764c1dd..a1a31e6 100644
+--- a/MobileShowroom/src/main/java/com/showroom/controller/MobileServlet.java
++++ b/MobileShowroom/src/main/java/com/showroom/controller/MobileServlet.java
+@@ -1,57 +1,28 @@
+ package com.showroom.controller;
+-
+ import com.showroom.dao.MobileDAO;
+ import com.showroom.model.Mobile;
+-
+-import javax.servlet.ServletException;
+-import javax.servlet.annotation.WebServlet;
+-import javax.servlet.http.HttpServlet;
+-import javax.servlet.http.HttpServletRequest;
+-import javax.servlet.http.HttpServletResponse;
++import com.showroom.util.Inputs;
++import java.math.BigDecimal;
+ import java.io.IOException;
+-
++import javax.servlet.annotation.WebServlet;
++import javax.servlet.http.*;
+ @WebServlet("/MobileServlet")
+ public class MobileServlet extends HttpServlet {
+-    private static final long serialVersionUID = 1L;
+-    private MobileDAO mobileDAO;
+-
+-    public void init() {
+-        mobileDAO = new MobileDAO();
+-    }
+-
+-    protected void doPost(HttpServletRequest request, HttpServletResponse response)
+-            throws ServletException, IOException {
+-        
+-        String action = request.getParameter("action");
+-        if ("add".equals(action)) {
+-            String brand = request.getParameter("brand");
+-            String model = request.getParameter("model");
+-            double price = Double.parseDouble(request.getParameter("price"));
+-            int quantity = Integer.parseInt(request.getParameter("quantity"));
+-            String imageUrl = request.getParameter("image_url");
+-
+-            Mobile mobile = new Mobile(0, brand, model, price, quantity, imageUrl);
+-            
+-            if (mobileDAO.addMobile(mobile)) {
+-                response.sendRedirect("dashboard.jsp?msg=Mobile Added Successfully");
+-            } else {
+-                response.sendRedirect("addMobile.jsp?error=Failed to add mobile");
+-            }
+-        } else if ("edit".equals(action)) {
+-            int id = Integer.parseInt(request.getParameter("id"));
+-            String brand = request.getParameter("brand");
+-            String model = request.getParameter("model");
+-            double price = Double.parseDouble(request.getParameter("price"));
+-            int quantity = Integer.parseInt(request.getParameter("quantity"));
+-            String imageUrl = request.getParameter("image_url");
+-
+-            Mobile mobile = new Mobile(id, brand, model, price, quantity, imageUrl);
+-            
+-            if (mobileDAO.updateMobile(mobile)) {
+-                response.sendRedirect("dashboard.jsp?msg=Mobile Updated Successfully");
+-            } else {
+-                response.sendRedirect("editMobile.jsp?id=" + id + "&error=Failed to update mobile");
+-            }
+-        }
++    protected void doPost(HttpServletRequest r,HttpServletResponse s)throws IOException{
++        try{
++            String action=r.getParameter("action");
++            boolean edit="edit".equals(action);
++            if(!edit && !"add".equals(action)){s.sendError(400);return;}
++            int id=edit?Inputs.integer(r.getParameter("id"),1,Integer.MAX_VALUE,"mobile"):0;
++            String image=r.getParameter("image_url");
++            if(image==null||!image.matches("[A-Za-z0-9_. -]{1,100}")||image.contains(".."))
++                throw new IllegalArgumentException("Choose a packaged image filename.");
++            Mobile m=new Mobile(id,Inputs.text(r.getParameter("brand"),100,"brand"),Inputs.text(r.getParameter("model"),100,"model"),
++                Inputs.decimal(r.getParameter("price"),BigDecimal.ZERO,new BigDecimal("99999999.99"),"price").doubleValue(),
++                Inputs.integer(r.getParameter("quantity"),0,1000000,"stock"),image);
++            MobileDAO dao=new MobileDAO();
++            if(edit?dao.updateMobile(m):dao.addMobile(m))s.sendRedirect("dashboard.jsp?msg=Mobile+saved");
++            else s.sendRedirect("dashboard.jsp?error=Mobile+could+not+be+saved");
++        }catch(IllegalArgumentException e){s.sendRedirect("dashboard.jsp?error="+java.net.URLEncoder.encode(e.getMessage(),"UTF-8"));}
+     }
+ }
+diff --git a/MobileShowroom/src/main/java/com/showroom/dao/AccessoryDAO.java b/MobileShowroom/src/main/java/com/showroom/dao/AccessoryDAO.java
+index 4c63a19..6a6f992 100644
+--- a/MobileShowroom/src/main/java/com/showroom/dao/AccessoryDAO.java
++++ b/MobileShowroom/src/main/java/com/showroom/dao/AccessoryDAO.java
+@@ -27,7 +27,7 @@ public class AccessoryDAO {
+         boolean status = false;
+         try (Connection conn = DBConnection.getConnection();
+              PreparedStatement pst = conn.prepareStatement(
+-                "INSERT INTO accessories (name, brand, type, watts, model, price, stock) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
++                "INSERT INTO accessories (name, brand, type, watts, compatible_model, price, stock) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
+             pst.setString(1, accessory.getName());
+             pst.setString(2, accessory.getBrand());
+             pst.setString(3, accessory.getType());
+@@ -115,7 +115,7 @@ public class AccessoryDAO {
+         List<Accessory> list = new ArrayList<>();
+         try (Connection conn = DBConnection.getConnection();
+              PreparedStatement pst = conn.prepareStatement(
+-                "SELECT * FROM accessories WHERE model = ? AND stock > 0")) {
++                "SELECT * FROM accessories WHERE compatible_model = ? AND stock > 0")) {
+             pst.setString(1, model);
+             ResultSet rs = pst.executeQuery();
+             while (rs.next()) {
+@@ -127,6 +127,12 @@ public class AccessoryDAO {
+         return list;
+     }
+ 
++    public boolean setStock(int id, int stock) {
++        if (stock < 0) return false;
++        try (Connection c = DBConnection.getConnection(); PreparedStatement p = c.prepareStatement("UPDATE accessories SET stock=? WHERE id=?")) {
++            p.setInt(1,stock);p.setInt(2,id);return p.executeUpdate()==1;
++        } catch (SQLException e) { return false; }
++    }
+     private Accessory extractFromResultSet(ResultSet rs) throws SQLException {
+         Integer watts = rs.getInt("watts");
+         if (rs.wasNull()) {
+@@ -138,7 +144,7 @@ public class AccessoryDAO {
+             rs.getString("brand"),
+             rs.getString("type"),
+             watts,
+-            rs.getString("model"),
++            rs.getString("compatible_model"),
+             rs.getDouble("price"),
+             rs.getInt("stock")
+         );
+diff --git a/MobileShowroom/src/main/java/com/showroom/dao/BillDAO.java b/MobileShowroom/src/main/java/com/showroom/dao/BillDAO.java
+index dad3ab7..66c311a 100644
+--- a/MobileShowroom/src/main/java/com/showroom/dao/BillDAO.java
++++ b/MobileShowroom/src/main/java/com/showroom/dao/BillDAO.java
+@@ -11,29 +11,6 @@ import java.util.List;
+ 
+ public class BillDAO {
+ 
+-    public int addBillAndGetId(Bill bill) {
+-        int billId = -1;
+-        try (Connection conn = DBConnection.getConnection();
+-             PreparedStatement pst = conn.prepareStatement(
+-                "INSERT INTO bills (customer_id, mobile_id, quantity, total_amount, gst_percentage) VALUES (?, ?, ?, ?, ?)",
+-                Statement.RETURN_GENERATED_KEYS)) {
+-            pst.setInt(1, bill.getCustomerId());
+-            pst.setInt(2, bill.getMobileId());
+-            pst.setInt(3, bill.getQuantity());
+-            pst.setDouble(4, bill.getTotalAmount());
+-            pst.setDouble(5, bill.getGstPercentage());
+-            pst.executeUpdate();
+-
+-            ResultSet rs = pst.getGeneratedKeys();
+-            if (rs.next()) {
+-                billId = rs.getInt(1);
+-            }
+-        } catch (Exception e) {
+-            e.printStackTrace();
+-        }
+-        return billId;
+-    }
+-
+     public Bill getBillById(int id) {
+         Bill bill = null;
+         try (Connection conn = DBConnection.getConnection();
+@@ -45,6 +22,8 @@ public class BillDAO {
+                     rs.getInt("id"), rs.getInt("customer_id"), rs.getInt("mobile_id"),
+                     rs.getInt("quantity"), rs.getDouble("total_amount"), rs.getDouble("gst_percentage"), rs.getTimestamp("bill_date")
+                 );
++                bill.setUnitPrice(rs.getDouble("unit_price"));
++                bill.setStatus(rs.getString("status"));
+             }
+         } catch (Exception e) {
+             e.printStackTrace();
+@@ -68,6 +47,8 @@ public class BillDAO {
+                     rs.getInt("quantity"), rs.getDouble("total_amount"), rs.getDouble("gst_percentage"), rs.getTimestamp("bill_date")
+                 );
+                 
++                bill.setUnitPrice(rs.getDouble("unit_price"));
++                bill.setStatus(rs.getString("status"));
+                 Customer c = new Customer();
+                 c.setName(rs.getString("name"));
+                 c.setMobileNumber(rs.getString("mobile_number"));
+@@ -76,7 +57,7 @@ public class BillDAO {
+                 Mobile m = new Mobile();
+                 m.setBrand(rs.getString("brand"));
+                 m.setModel(rs.getString("model"));
+-                m.setPrice(rs.getDouble("price"));
++                m.setPrice(bill.getUnitPrice());
+                 bill.setMobile(m);
+                 
+                 bills.add(bill);
+@@ -87,53 +68,4 @@ public class BillDAO {
+         return bills;
+     }
+ 
+-    public boolean deleteBill(int id) {
+-        boolean rowDeleted = false;
+-        try (Connection conn = DBConnection.getConnection();
+-             PreparedStatement pst = conn.prepareStatement("DELETE FROM bills WHERE id = ?")) {
+-            pst.setInt(1, id);
+-            rowDeleted = pst.executeUpdate() > 0;
+-        } catch (Exception e) {
+-            e.printStackTrace();
+-        }
+-        return rowDeleted;
+-    }
+-
+-    public boolean updateBillAndCustomer(int billId, String newCustomerName, int quantity, double totalAmount) {
+-        boolean rowUpdated = false;
+-        try (Connection conn = DBConnection.getConnection()) {
+-            conn.setAutoCommit(false);
+-            
+-            // 1. Get customer ID
+-            int customerId = -1;
+-            try (PreparedStatement getCst = conn.prepareStatement("SELECT customer_id FROM bills WHERE id = ?")) {
+-                getCst.setInt(1, billId);
+-                ResultSet rs = getCst.executeQuery();
+-                if (rs.next()) {
+-                    customerId = rs.getInt("customer_id");
+-                }
+-            }
+-            
+-            // 2. Update Bill
+-            try (PreparedStatement pstBill = conn.prepareStatement("UPDATE bills SET quantity = ?, total_amount = ? WHERE id = ?")) {
+-                pstBill.setInt(1, quantity);
+-                pstBill.setDouble(2, totalAmount);
+-                pstBill.setInt(3, billId);
+-                pstBill.executeUpdate();
+-            }
+-            
+-            // 3. Update Customer Name
+-            if (customerId != -1) {
+-                try (PreparedStatement pstCust = conn.prepareStatement("UPDATE customers SET name = ? WHERE id = ?")) {
+-                    pstCust.setString(1, newCustomerName);
+-                    pstCust.setInt(2, customerId);
+-                    rowUpdated = pstCust.executeUpdate() > 0;
+-                }
+-            }
+-            conn.commit();
+-        } catch (Exception e) {
+-            e.printStackTrace();
+-        }
+-        return rowUpdated;
+-    }
+ }
+diff --git a/MobileShowroom/src/main/java/com/showroom/dao/CustomerDAO.java b/MobileShowroom/src/main/java/com/showroom/dao/CustomerDAO.java
+index be6661b..25593c5 100644
+--- a/MobileShowroom/src/main/java/com/showroom/dao/CustomerDAO.java
++++ b/MobileShowroom/src/main/java/com/showroom/dao/CustomerDAO.java
+@@ -9,6 +9,13 @@ import java.sql.ResultSet;
+ import java.sql.Statement;
+ 
+ public class CustomerDAO {
++    public java.util.List<Customer> getAllCustomers() {
++        java.util.List<Customer> result = new java.util.ArrayList<>();
++        try (Connection c=DBConnection.getConnection(); PreparedStatement p=c.prepareStatement("SELECT id,name,mobile_number,email,address FROM customers ORDER BY id DESC"); ResultSet r=p.executeQuery()) {
++            while(r.next()) result.add(new Customer(r.getInt("id"),r.getString("name"),r.getString("mobile_number"),r.getString("email"),null,r.getString("address")));
++        } catch (Exception e) { throw new IllegalStateException("Customer records unavailable.",e); }
++        return result;
++    }
+ 
+     public int addCustomerAndGetId(Customer customer) {
+         int customerId = -1;
+diff --git a/MobileShowroom/src/main/java/com/showroom/dao/MobileDAO.java b/MobileShowroom/src/main/java/com/showroom/dao/MobileDAO.java
+index d036a37..ffb574e 100644
+--- a/MobileShowroom/src/main/java/com/showroom/dao/MobileDAO.java
++++ b/MobileShowroom/src/main/java/com/showroom/dao/MobileDAO.java
+@@ -126,7 +126,7 @@ public class MobileDAO {
+     public boolean deleteMobile(int id) {
+         boolean status = false;
+         try (Connection conn = DBConnection.getConnection();
+-             PreparedStatement pst = conn.prepareStatement("DELETE FROM mobiles WHERE id=?")) {
++             PreparedStatement pst = conn.prepareStatement("DELETE FROM mobiles WHERE id=? AND NOT EXISTS (SELECT 1 FROM bills WHERE mobile_id=mobiles.id)")) {
+             pst.setInt(1, id);
+             status = pst.executeUpdate() > 0;
+         } catch (Exception e) {
+diff --git a/MobileShowroom/src/main/java/com/showroom/dao/UserDAO.java b/MobileShowroom/src/main/java/com/showroom/dao/UserDAO.java
+index 0374b59..0daaf89 100644
+--- a/MobileShowroom/src/main/java/com/showroom/dao/UserDAO.java
++++ b/MobileShowroom/src/main/java/com/showroom/dao/UserDAO.java
+@@ -1,24 +1,16 @@
+ package com.showroom.dao;
+-
+ import com.showroom.model.User;
++import com.showroom.security.Passwords;
+ import com.showroom.util.DBConnection;
+-
+-import java.sql.Connection;
+-import java.sql.PreparedStatement;
+-import java.sql.ResultSet;
++import java.sql.*;
+ 
+ public class UserDAO {
+     public boolean validate(User user) {
+-        boolean status = false;
+-        try (Connection conn = DBConnection.getConnection();
+-             PreparedStatement pst = conn.prepareStatement("SELECT * FROM users WHERE username = ? AND password = ?")) {
+-            pst.setString(1, user.getUsername());
+-            pst.setString(2, user.getPassword());
+-            ResultSet rs = pst.executeQuery();
+-            status = rs.next();
+-        } catch (Exception e) {
+-            e.printStackTrace();
+-        }
+-        return status;
++        if (user.getUsername() == null || user.getUsername().length() > 50) return false;
++        try (Connection c = DBConnection.getConnection();
++             PreparedStatement p = c.prepareStatement("SELECT password FROM users WHERE username = ?")) {
++            p.setString(1, user.getUsername());
++            try (ResultSet r = p.executeQuery()) { return r.next() && Passwords.verify(user.getPassword(), r.getString(1)); }
++        } catch (SQLException e) { return false; }
+     }
+ }
+diff --git a/MobileShowroom/src/main/java/com/showroom/model/Bill.java b/MobileShowroom/src/main/java/com/showroom/model/Bill.java
+index 694cfb1..d6f855b 100644
+--- a/MobileShowroom/src/main/java/com/showroom/model/Bill.java
++++ b/MobileShowroom/src/main/java/com/showroom/model/Bill.java
+@@ -10,6 +10,8 @@ public class Bill {
+     private double totalAmount;
+     private double gstPercentage;
+     private Timestamp billDate;
++    private double unitPrice;
++    private String status = "ACTIVE";
+     
+     // For joining views
+     private Customer customer;
+@@ -27,6 +29,10 @@ public class Bill {
+         this.billDate = billDate;
+     }
+ 
++    public double getUnitPrice() { return unitPrice; }
++    public void setUnitPrice(double value) { unitPrice = value; }
++    public String getStatus() { return status; }
++    public void setStatus(String value) { status = value; }
+     public int getId() { return id; }
+     public void setId(int id) { this.id = id; }
+     public int getCustomerId() { return customerId; }
+diff --git a/MobileShowroom/src/main/java/com/showroom/security/Passwords.java b/MobileShowroom/src/main/java/com/showroom/security/Passwords.java
+new file mode 100644
+index 0000000..9de28a3
+--- /dev/null
++++ b/MobileShowroom/src/main/java/com/showroom/security/Passwords.java
+@@ -0,0 +1,37 @@
++package com.showroom.security;
++
++import java.security.MessageDigest;
++import java.security.SecureRandom;
++import java.util.Base64;
++import javax.crypto.SecretKeyFactory;
++import javax.crypto.spec.PBEKeySpec;
++
++public final class Passwords {
++    private static final int ITERATIONS = 600000;
++    private Passwords() {}
++    public static String hash(String password) {
++        if (password == null || password.length() < 12 || password.length() > 128)
++            throw new IllegalArgumentException("Use a password of 12–128 characters.");
++        byte[] salt = new byte[16];
++        new SecureRandom().nextBytes(salt);
++        return "pbkdf2$" + ITERATIONS + "$" + Base64.getEncoder().encodeToString(salt) + "$" +
++            Base64.getEncoder().encodeToString(derive(password, salt, ITERATIONS));
++    }
++    public static boolean verify(String password, String encoded) {
++        if (password == null || password.length() > 128 || encoded == null) return false;
++        try {
++            String[] p = encoded.split("\\$");
++            if (p.length != 4 || !"pbkdf2".equals(p[0])) return false;
++            int iterations = Integer.parseInt(p[1]);
++            if (iterations < 100000 || iterations > 1000000) return false;
++            return MessageDigest.isEqual(Base64.getDecoder().decode(p[3]),
++                derive(password, Base64.getDecoder().decode(p[2]), iterations));
++        } catch (RuntimeException e) { return false; }
++    }
++    private static byte[] derive(String password, byte[] salt, int iterations) {
++        PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt, iterations, 256);
++        try { return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded(); }
++        catch (Exception e) { throw new IllegalStateException("Password hashing unavailable.", e); }
++        finally { spec.clearPassword(); }
++    }
++}
+diff --git a/MobileShowroom/src/main/java/com/showroom/security/RequestGuard.java b/MobileShowroom/src/main/java/com/showroom/security/RequestGuard.java
+new file mode 100644
+index 0000000..e9d99ff
+--- /dev/null
++++ b/MobileShowroom/src/main/java/com/showroom/security/RequestGuard.java
+@@ -0,0 +1,35 @@
++package com.showroom.security;
++import javax.servlet.*;
++import javax.servlet.annotation.WebFilter;
++import javax.servlet.http.*;
++import java.io.IOException;
++import java.security.SecureRandom;
++import java.util.Base64;
++
++@WebFilter(urlPatterns={"/*"}, dispatcherTypes={DispatcherType.REQUEST})
++public class RequestGuard implements Filter {
++    public void init(FilterConfig config) {}
++    public void destroy() {}
++    public void doFilter(ServletRequest req, ServletResponse res, FilterChain chain) throws IOException, ServletException {
++        HttpServletRequest r = (HttpServletRequest)req;
++        HttpServletResponse s = (HttpServletResponse)res;
++        r.setCharacterEncoding("UTF-8");
++        s.setHeader("X-Content-Type-Options", "nosniff");
++        s.setHeader("X-Frame-Options", "DENY");
++        s.setHeader("Referrer-Policy", "same-origin");
++        String path = r.getServletPath();
++        if (path.startsWith("/css/") || path.startsWith("/images/")) { chain.doFilter(req,res); return; }
++        s.setHeader("Cache-Control", "no-store");
++        HttpSession session = r.getSession();
++        if (session.getAttribute("csrf") == null) {
++            byte[] token = new byte[32]; new SecureRandom().nextBytes(token);
++            session.setAttribute("csrf", Base64.getUrlEncoder().withoutPadding().encodeToString(token));
++        }
++        boolean login = path.equals("/login.jsp") || path.equals("/LoginServlet") || path.equals("/index.jsp") || path.equals("/") || path.isEmpty();
++        if (!login && session.getAttribute("admin") == null) { s.sendRedirect(r.getContextPath()+"/login.jsp"); return; }
++        if ("POST".equals(r.getMethod()) && !session.getAttribute("csrf").equals(r.getParameter("csrf"))) {
++            s.sendError(403, "Invalid or expired form token"); return;
++        }
++        chain.doFilter(req,res);
++    }
++}
+diff --git a/MobileShowroom/src/main/java/com/showroom/service/SalesService.java b/MobileShowroom/src/main/java/com/showroom/service/SalesService.java
+new file mode 100644
+index 0000000..adc0607
+--- /dev/null
++++ b/MobileShowroom/src/main/java/com/showroom/service/SalesService.java
+@@ -0,0 +1,142 @@
++package com.showroom.service;
++
++import com.showroom.util.*;
++import java.math.*;
++import java.sql.*;
++import java.util.*;
++
++/** All stock movements and invoice changes share a single database transaction. */
++public final class SalesService {
++    private static final BigDecimal HUNDRED = new BigDecimal("100");
++    private SalesService() {}
++    public static BigDecimal total(BigDecimal unit, int qty, BigDecimal accessories, BigDecimal gst) {
++        if (qty < 1 || unit.signum() < 0 || accessories.signum() < 0 || gst.signum() < 0 || gst.compareTo(HUNDRED)>0)
++            throw new IllegalArgumentException("Invalid invoice values.");
++        return unit.multiply(BigDecimal.valueOf(qty)).add(accessories)
++            .multiply(BigDecimal.ONE.add(gst.divide(HUNDRED))).setScale(2, RoundingMode.HALF_UP);
++    }
++
++    public static int checkout(String name, String phone, String email, String address, int mobileId,
++                               int quantity, BigDecimal gst, List<Integer> chosen) throws SQLException {
++        name = Inputs.text(name,100,"customer name");
++        phone = Inputs.text(phone,15,"phone number");
++        if (!phone.matches("[+0-9 -]{7,15}")) throw new IllegalArgumentException("Invalid phone number.");
++        email = email == null ? "" : email.trim();
++        if (!email.isEmpty() && (email.length()>254 || !email.matches("[^\\s@,;]+@[^\\s@,;]+\\.[^\\s@,;]+")))
++            throw new IllegalArgumentException("Invalid email address.");
++        address = address == null ? "" : address.trim();
++        if (address.length()>500 || quantity<1 || quantity>10000 || chosen.size()>100 ||
++            gst.scale()>2 || gst.signum()<0 || gst.compareTo(HUNDRED)>0)
++            throw new IllegalArgumentException("Invalid quantity, tax, address or accessory selection.");
++        try (Connection c = DBConnection.getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                BigDecimal unit; String model;
++                try (PreparedStatement p = c.prepareStatement("SELECT price,model,quantity FROM mobiles WHERE id=? FOR UPDATE")) {
++                    p.setInt(1,mobileId);
++                    try (ResultSet r=p.executeQuery()) {
++                        if (!r.next() || r.getInt("quantity") < quantity) throw new IllegalArgumentException("Insufficient mobile stock.");
++                        unit = r.getBigDecimal("price"); model = r.getString("model");
++                    }
++                }
++                adjustMobile(c,mobileId,-quantity);
++                Map<Integer,Integer> counts=new TreeMap<>();
++                for (Integer id:chosen) { if (id==null || id<1) throw new IllegalArgumentException("Invalid accessory."); counts.merge(id,1,Integer::sum); }
++                BigDecimal extra=BigDecimal.ZERO;
++                Map<Integer,BigDecimal> prices=new TreeMap<>();
++                for (Map.Entry<Integer,Integer> item:counts.entrySet()) {
++                    try (PreparedStatement p=c.prepareStatement("SELECT price,stock,compatible_model FROM accessories WHERE id=? FOR UPDATE")) {
++                        p.setInt(1,item.getKey()); try(ResultSet r=p.executeQuery()) {
++                            if (!r.next() || !model.equals(r.getString("compatible_model")) || r.getInt("stock")<item.getValue())
++                                throw new IllegalArgumentException("Accessory unavailable or incompatible with selected model.");
++                            BigDecimal price=r.getBigDecimal("price"); prices.put(item.getKey(),price);
++                            extra=extra.add(price.multiply(BigDecimal.valueOf(item.getValue())));
++                        }
++                    }
++                    adjustAccessory(c,item.getKey(),-item.getValue());
++                }
++                BigDecimal amount=total(unit,quantity,extra,gst);
++                int cid;
++                try (PreparedStatement p=c.prepareStatement("INSERT INTO customers(name,mobile_number,email,address) VALUES (?,?,?,?)",Statement.RETURN_GENERATED_KEYS)) {
++                    p.setString(1,name);p.setString(2,phone);p.setString(3,email.isEmpty()?null:email);p.setString(4,address);p.executeUpdate();cid=generated(p);
++                }
++                int bid;
++                try (PreparedStatement p=c.prepareStatement("INSERT INTO bills(customer_id,mobile_id,quantity,unit_price,total_amount,gst_percentage,status) VALUES (?,?,?,?,?,?,'ACTIVE')",Statement.RETURN_GENERATED_KEYS)) {
++                    p.setInt(1,cid);p.setInt(2,mobileId);p.setInt(3,quantity);p.setBigDecimal(4,unit);
++                    p.setBigDecimal(5,amount);p.setBigDecimal(6,gst);p.executeUpdate();bid=generated(p);
++                }
++                try (PreparedStatement p=c.prepareStatement("INSERT INTO bill_accessories(bill_id,accessory_id,price) VALUES (?,?,?)")) {
++                    for (Integer id:chosen) { p.setInt(1,bid);p.setInt(2,id);p.setBigDecimal(3,prices.get(id));p.addBatch(); }
++                    p.executeBatch();
++                }
++                c.commit(); return bid;
++            } catch (SQLException|RuntimeException e) { c.rollback(); throw e; }
++        }
++    }
++
++    public static void revise(int billId, String customerName, int quantity) throws SQLException {
++        customerName=Inputs.text(customerName,100,"customer name");
++        if(quantity<1 || quantity>10000) throw new IllegalArgumentException("Invalid quantity.");
++        try(Connection c=DBConnection.getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                int old,mid,cid; BigDecimal price,gst;
++                try(PreparedStatement p=c.prepareStatement("SELECT mobile_id,customer_id,quantity,unit_price,gst_percentage,status FROM bills WHERE id=? FOR UPDATE")) {
++                    p.setInt(1,billId);try(ResultSet r=p.executeQuery()) {
++                        if(!r.next() || !"ACTIVE".equals(r.getString("status"))) throw new IllegalArgumentException("Active invoice not found.");
++                        old=r.getInt("quantity");mid=r.getInt("mobile_id");cid=r.getInt("customer_id");price=r.getBigDecimal("unit_price");gst=r.getBigDecimal("gst_percentage");
++                    }
++                }
++                adjustMobile(c,mid,old-quantity);
++                BigDecimal extra;
++                try(PreparedStatement p=c.prepareStatement("SELECT COALESCE(SUM(price),0) FROM bill_accessories WHERE bill_id=?")) {
++                    p.setInt(1,billId);try(ResultSet r=p.executeQuery()){r.next();extra=r.getBigDecimal(1);}
++                }
++                try(PreparedStatement p=c.prepareStatement("UPDATE bills SET quantity=?,total_amount=? WHERE id=?")) {
++                    p.setInt(1,quantity);p.setBigDecimal(2,total(price,quantity,extra,gst));p.setInt(3,billId);p.executeUpdate();
++                }
++                try(PreparedStatement p=c.prepareStatement("UPDATE customers SET name=? WHERE id=?")) {
++                    p.setString(1,customerName);p.setInt(2,cid);p.executeUpdate();
++                }
++                c.commit();
++            }catch(SQLException|RuntimeException e){c.rollback();throw e;}
++        }
++    }
++    public static void cancel(int billId) throws SQLException {
++        try(Connection c=DBConnection.getConnection()) {
++            c.setAutoCommit(false);
++            try {
++                int mid,qty;
++                try(PreparedStatement p=c.prepareStatement("SELECT mobile_id,quantity,status FROM bills WHERE id=? FOR UPDATE")){
++                    p.setInt(1,billId);try(ResultSet r=p.executeQuery()){
++                        if(!r.next()||!"ACTIVE".equals(r.getString("status")))throw new IllegalArgumentException("Active invoice not found.");
++                        mid=r.getInt("mobile_id");qty=r.getInt("quantity");
++                    }
++                }
++                adjustMobile(c,mid,qty);
++                try(PreparedStatement p=c.prepareStatement("SELECT accessory_id,COUNT(*) AS items FROM bill_accessories WHERE bill_id=? GROUP BY accessory_id ORDER BY accessory_id")){
++                    p.setInt(1,billId);try(ResultSet r=p.executeQuery()){while(r.next())adjustAccessory(c,r.getInt(1),r.getInt(2));}
++                }
++                try(PreparedStatement p=c.prepareStatement("UPDATE bills SET status='CANCELLED' WHERE id=?")){
++                    p.setInt(1,billId);p.executeUpdate();
++                }
++                c.commit();
++            }catch(SQLException|RuntimeException e){c.rollback();throw e;}
++        }
++    }
++    private static void adjustMobile(Connection c,int id,int delta)throws SQLException{
++        try(PreparedStatement p=c.prepareStatement("UPDATE mobiles SET quantity=quantity+? WHERE id=? AND quantity+?>=0")){
++            p.setInt(1,delta);p.setInt(2,id);p.setInt(3,delta);
++            if(p.executeUpdate()!=1) throw new IllegalArgumentException("Insufficient mobile stock or model missing.");
++        }
++    }
++    private static void adjustAccessory(Connection c,int id,int delta)throws SQLException{
++        try(PreparedStatement p=c.prepareStatement("UPDATE accessories SET stock=stock+? WHERE id=? AND stock+?>=0")){
++            p.setInt(1,delta);p.setInt(2,id);p.setInt(3,delta);
++            if(p.executeUpdate()!=1)throw new IllegalArgumentException("Insufficient accessory stock.");
++        }
++    }
++    private static int generated(PreparedStatement p)throws SQLException{
++        try(ResultSet r=p.getGeneratedKeys()){if(!r.next())throw new SQLException("Missing generated identifier.");return r.getInt(1);}
++    }
++}
+diff --git a/MobileShowroom/src/main/java/com/showroom/util/AdminPasswordTool.java b/MobileShowroom/src/main/java/com/showroom/util/AdminPasswordTool.java
+new file mode 100644
+index 0000000..ebf8fb4
+--- /dev/null
++++ b/MobileShowroom/src/main/java/com/showroom/util/AdminPasswordTool.java
+@@ -0,0 +1,23 @@
++package com.showroom.util;
++
++import com.showroom.security.Passwords;
++import java.sql.Connection;
++import java.sql.PreparedStatement;
++
++/** Explicit one-account reset for an operator migrating a legacy database. */
++public final class AdminPasswordTool {
++    private AdminPasswordTool() {}
++    public static void main(String[] args) throws Exception {
++        if (DBConnection.isDemo() || args.length != 1)
++            throw new IllegalArgumentException("Specify one existing username and an explicit MySQL connection.");
++        String username = Inputs.text(args[0], 50, "username");
++        String hash = Passwords.hash(System.getenv("SHOWROOM_ADMIN_PASSWORD"));
++        try (Connection c = DBConnection.getConnection();
++             PreparedStatement p = c.prepareStatement("UPDATE users SET password=? WHERE username=?")) {
++            p.setString(1, hash);
++            p.setString(2, username);
++            if (p.executeUpdate() != 1) throw new IllegalArgumentException("Existing username not found.");
++        }
++        System.out.println("Password reset completed for the specified account.");
++    }
++}
+diff --git a/MobileShowroom/src/main/java/com/showroom/util/DBConnection.java b/MobileShowroom/src/main/java/com/showroom/util/DBConnection.java
+index fdd609c..086b1a2 100644
+--- a/MobileShowroom/src/main/java/com/showroom/util/DBConnection.java
++++ b/MobileShowroom/src/main/java/com/showroom/util/DBConnection.java
+@@ -4,32 +4,27 @@ import java.sql.Connection;
+ import java.sql.DriverManager;
+ import java.sql.SQLException;
+ 
+-public class DBConnection {
+-    // Modify credentials depending on XAMPP MySQL setup
+-    private static final String URL = "jdbc:mysql://localhost:3306/mobile_showroom?useSSL=false&serverTimezone=UTC";
+-    private static final String USER = "root";
+-    private static final String PASSWORD = "";
+-
+-    public static Connection getConnection() {
+-        Connection conn = null;
+-
+-        // Fetch Environment Variables for Cloud Deployment (Render/Railway)
+-        String cloudUrl = System.getenv("MYSQL_URL");
+-        String cloudUser = System.getenv("MYSQL_USER");
+-        String cloudPass = System.getenv("MYSQL_PASSWORD");
+-
+-        // Fallback to local XAMPP config if cloud vars are missing
+-        String finalUrl = (cloudUrl != null && !cloudUrl.trim().isEmpty()) ? cloudUrl : "jdbc:mysql://localhost:3306/mobile_showroom?useSSL=false&serverTimezone=UTC";
+-        String finalUser = (cloudUser != null && !cloudUser.trim().isEmpty()) ? cloudUser : "root";
+-        String finalPass = (cloudPass != null) ? cloudPass : "";
+-
++/** Production requires explicit MySQL settings; demo mode uses a local H2 file. */
++public final class DBConnection {
++    private DBConnection() {}
++    public static boolean isDemo() {
++        return "true".equalsIgnoreCase(System.getProperty("showroom.demo", System.getenv("SHOWROOM_DEMO")));
++    }
++    public static Connection getConnection() throws SQLException {
++        String url = System.getenv("MYSQL_URL");
+         try {
++            if (isDemo()) {
++                Class.forName("org.h2.Driver");
++                String demoUrl = System.getProperty("showroom.demo.url",
++                    "jdbc:h2:./showroom-demo;MODE=MySQL;DATABASE_TO_LOWER=TRUE");
++                return DriverManager.getConnection(demoUrl, "sa", "");
++            }
++            if (url == null || !url.startsWith("jdbc:mysql:") || System.getenv("MYSQL_USER") == null)
++                throw new SQLException("Configure MYSQL_URL and MYSQL_USER, or explicitly enable local demo mode.");
+             Class.forName("com.mysql.cj.jdbc.Driver");
+-            conn = DriverManager.getConnection(finalUrl, finalUser, finalPass);
+-        } catch (ClassNotFoundException | SQLException e) {
+-            System.err.println("Database Connection Failed: " + e.getMessage());
+-            e.printStackTrace();
++            return DriverManager.getConnection(url, System.getenv("MYSQL_USER"), System.getenv("MYSQL_PASSWORD"));
++        } catch (ClassNotFoundException e) {
++            throw new SQLException("Database driver unavailable.", e);
+         }
+-        return conn;
+     }
+ }
+diff --git a/MobileShowroom/src/main/java/com/showroom/util/DatabaseInitializer.java b/MobileShowroom/src/main/java/com/showroom/util/DatabaseInitializer.java
+new file mode 100644
+index 0000000..15044ff
+--- /dev/null
++++ b/MobileShowroom/src/main/java/com/showroom/util/DatabaseInitializer.java
+@@ -0,0 +1,47 @@
++package com.showroom.util;
++
++import com.showroom.security.Passwords;
++import javax.servlet.ServletContextEvent;
++import javax.servlet.ServletContextListener;
++import javax.servlet.annotation.WebListener;
++import java.io.*;
++import java.nio.charset.StandardCharsets;
++import java.sql.*;
++
++@WebListener
++public class DatabaseInitializer implements ServletContextListener {
++    @Override public void contextInitialized(ServletContextEvent event) {
++        try (Connection c = DBConnection.getConnection()) {
++            if (DBConnection.isDemo()) {
++                executeResource(c, "/schema.sql");
++                if (count(c, "mobiles") == 0 && count(c, "accessories") == 0) executeResource(c, "/demo-data.sql");
++            }
++            // Production schema must be installed/migrated by the operator; never rewrite it on startup.
++            if (count(c, "users") == 0) {
++                String password = System.getenv("SHOWROOM_ADMIN_PASSWORD");
++                if (password == null && DBConnection.isDemo()) password = "DemoOnly-2027!";
++                if (password == null) throw new IllegalStateException("Set SHOWROOM_ADMIN_PASSWORD for initial admin.");
++                try (PreparedStatement p = c.prepareStatement("INSERT INTO users(username,password) VALUES (?,?)")) {
++                    p.setString(1, "admin"); p.setString(2, Passwords.hash(password)); p.executeUpdate();
++                }
++            }
++        } catch (Exception e) { throw new IllegalStateException("Showroom database initialization failed; check schema and configuration.", e); }
++    }
++    @Override public void contextDestroyed(ServletContextEvent event) {}
++    public static void executeResource(Connection c, String name) throws Exception {
++        try (InputStream in = DatabaseInitializer.class.getResourceAsStream(name)) {
++            if (in == null) throw new IOException("Missing " + name);
++            ByteArrayOutputStream out = new ByteArrayOutputStream(); byte[] buffer = new byte[4096];
++            for (int n; (n = in.read(buffer)) != -1;) out.write(buffer, 0, n);
++            try (Statement s = c.createStatement()) {
++                for (String statement : new String(out.toByteArray(), StandardCharsets.UTF_8).split(";"))
++                    if (!statement.trim().isEmpty()) s.execute(statement);
++            }
++        }
++    }
++    private static int count(Connection c, String table) throws SQLException {
++        try (Statement s = c.createStatement(); ResultSet r = s.executeQuery("SELECT COUNT(*) FROM " + table)) {
++            r.next(); return r.getInt(1);
++        }
++    }
++}
+diff --git a/MobileShowroom/src/main/java/com/showroom/util/EmailService.java b/MobileShowroom/src/main/java/com/showroom/util/EmailService.java
+index 31b95d6..86439cd 100644
+--- a/MobileShowroom/src/main/java/com/showroom/util/EmailService.java
++++ b/MobileShowroom/src/main/java/com/showroom/util/EmailService.java
+@@ -25,6 +25,11 @@ public class EmailService {
+         Properties props = new Properties();
+         props.put("mail.smtp.auth", "true");
+         props.put("mail.smtp.starttls.enable", "true");
++        props.put("mail.smtp.starttls.required", "true");
++        props.put("mail.smtp.ssl.checkserveridentity", "true");
++        props.put("mail.smtp.connectiontimeout", "5000");
++        props.put("mail.smtp.timeout", "7000");
++        props.put("mail.smtp.writetimeout", "7000");
+         props.put("mail.smtp.host", host);
+         props.put("mail.smtp.port", port);
+ 
+@@ -34,7 +39,7 @@ public class EmailService {
+             }
+         });
+ 
+-        int maxRetries = 3;
++        int maxRetries = 1;
+         int attempt = 0;
+         while (attempt < maxRetries) {
+             try {
+@@ -48,11 +53,10 @@ public class EmailService {
+                 String bodyHtml = "<html><body style='font-family: Arial, sans-serif; background-color: #0f172a; margin: 0; padding: 40px 20px; text-align: center;'>" +
+                         "<div style='max-width: 600px; margin: 0 auto; background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 40px; box-shadow: 0 10px 40px rgba(0,0,0,0.5);'>" +
+                         "<h1 style='background: linear-gradient(135deg, #6366f1, #ec4899); -webkit-background-clip: text; -webkit-text-fill-color: transparent; font-size: 32px; font-weight: 800; margin: 0 0 10px 0; letter-spacing: 1px;'>TILLU GADGETS</h1>" +
+-                        "<h2 style='color: #f8fafc; font-size: 24px; margin-bottom: 25px; line-height: 1.3;'>Thank You For Your Purchase, " + customerName + "!</h2>" +
++                        "<h2 style='color: #f8fafc; font-size: 24px; margin-bottom: 25px; line-height: 1.3;'>Thank You For Your Purchase, " + Inputs.escape(customerName) + "!</h2>" +
+                         "<p style='color: #94a3b8; line-height: 1.6; font-size: 16px; margin-bottom: 35px;'>" +
+                         "We hope you are thrilled with your new purchase. A copy of your official digital invoice has been attached to this email securely as a PDF.<br><br>" +
+                         "If you need any support or accessories, we're always here to help!</p>" +
+-                        "<a href='http://localhost:8085/MobileShowroom/' style='display: inline-block; padding: 14px 30px; background: linear-gradient(135deg, #6366f1, #ec4899); color: #ffffff; text-decoration: none; border-radius: 12px; font-weight: bold; font-size: 16px; letter-spacing: 0.5px;'>Explore New Inventory</a>" +
+                         "<div style='margin-top: 40px; padding-top: 20px; border-top: 1px solid #334155;'>" +
+                         "<p style='color: #64748b; font-size: 12px; margin: 0;'>" +
+                         "&copy; " + java.time.Year.now().getValue() + " Tillu Gadgets. Smart Deals, Smart Gadgets.</p>" +
+@@ -77,7 +81,6 @@ public class EmailService {
+ 
+                 // Send message
+                 Transport.send(message);
+-                System.out.println("Email sent successfully to " + toEmail);
+                 return true;
+ 
+             } catch (Exception e) {
+diff --git a/MobileShowroom/src/main/java/com/showroom/util/Inputs.java b/MobileShowroom/src/main/java/com/showroom/util/Inputs.java
+new file mode 100644
+index 0000000..f30a45e
+--- /dev/null
++++ b/MobileShowroom/src/main/java/com/showroom/util/Inputs.java
+@@ -0,0 +1,21 @@
++package com.showroom.util;
++import java.math.BigDecimal;
++public final class Inputs {
++    private Inputs() {}
++    public static String text(String value, int max, String label) {
++        if (value == null || value.trim().isEmpty() || value.trim().length() > max)
++            throw new IllegalArgumentException("Invalid " + label + ".");
++        return value.trim();
++    }
++    public static int integer(String value, int min, int max, String label) {
++        try { int n = Integer.parseInt(value); if (n >= min && n <= max) return n; }
++        catch (RuntimeException ignored) {} throw new IllegalArgumentException("Invalid " + label + ".");
++    }
++    public static BigDecimal decimal(String value, BigDecimal min, BigDecimal max, String label) {
++        try { BigDecimal n = new BigDecimal(value); if (n.scale() <= 2 && n.compareTo(min)>=0 && n.compareTo(max)<=0) return n; }
++        catch (RuntimeException ignored) {} throw new IllegalArgumentException("Invalid " + label + ".");
++    }
++    public static String escape(Object value) {
++        return value == null ? "" : value.toString().replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;");
++    }
++}
+diff --git a/MobileShowroom/src/main/java/com/showroom/util/InvoiceGenerator.java b/MobileShowroom/src/main/java/com/showroom/util/InvoiceGenerator.java
+index 54314b1..590f1f3 100644
+--- a/MobileShowroom/src/main/java/com/showroom/util/InvoiceGenerator.java
++++ b/MobileShowroom/src/main/java/com/showroom/util/InvoiceGenerator.java
+@@ -43,8 +43,8 @@ public class InvoiceGenerator {
+         try {
+             String imgPath = mobile.getImageUrl();
+             Image img;
+-            if (imgPath != null && imgPath.toLowerCase().startsWith("http")) {
+-                img = Image.getInstance(new java.net.URL(imgPath));
++            if (imgPath == null || !imgPath.matches("[A-Za-z0-9_. -]+") || imgPath.contains("..")) {
++                throw new IllegalArgumentException("Not a packaged image");
+             } else {
+                 imgPath = context.getRealPath("/images/" + (imgPath != null ? imgPath : ""));
+                 img = Image.getInstance(imgPath);
+@@ -100,7 +100,7 @@ public class InvoiceGenerator {
+ 
+         // Invoice Title
+         Font invoiceTitleFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 18, BaseColor.BLACK);
+-        Paragraph invoiceTitle = new Paragraph("INVOICE", invoiceTitleFont);
++        Paragraph invoiceTitle = new Paragraph("CANCELLED".equals(bill.getStatus()) ? "CANCELLED INVOICE" : "INVOICE", invoiceTitleFont);
+         invoiceTitle.setAlignment(Element.ALIGN_CENTER);
+         document.add(invoiceTitle);
+         document.add(new Paragraph(" "));
+@@ -108,7 +108,7 @@ public class InvoiceGenerator {
+         // Invoice & Customer Details
+         Font regularFont = FontFactory.getFont(FontFactory.HELVETICA, 11, BaseColor.BLACK);
+         document.add(new Paragraph("Invoice No: #" + billId, regularFont));
+-        document.add(new Paragraph("Date: " + new SimpleDateFormat("dd-MMM-yyyy").format(new Date()), regularFont));
++        document.add(new Paragraph("Date: " + new SimpleDateFormat("dd-MMM-yyyy").format(bill.getBillDate()), regularFont));
+         document.add(new Paragraph(" ", regularFont));
+         document.add(new Paragraph("Bill To:", FontFactory.getFont(FontFactory.HELVETICA_BOLD, 11, BaseColor.BLACK)));
+         document.add(new Paragraph("Name: " + customer.getName(), regularFont));
+@@ -129,7 +129,7 @@ public class InvoiceGenerator {
+         table.addCell(mobile.getBrand());
+         table.addCell(mobile.getModel());
+         table.addCell(String.valueOf(bill.getQuantity()));
+-        table.addCell(String.format("Rs. %.2f", (mobile.getPrice() * bill.getQuantity())));
++        table.addCell(String.format("Rs. %.2f", (bill.getUnitPrice() * bill.getQuantity())));
+         
+         document.add(table);
+         
+diff --git a/MobileShowroom/src/main/resources/demo-data.sql b/MobileShowroom/src/main/resources/demo-data.sql
+new file mode 100644
+index 0000000..b35e059
+--- /dev/null
++++ b/MobileShowroom/src/main/resources/demo-data.sql
+@@ -0,0 +1,24 @@
++INSERT INTO mobiles (brand, model, price, quantity, image_url) VALUES
++('Apple', 'iPhone 13', 59900.00, 15, 'iphone13.jpg'),
++('Apple', 'iPhone 14', 69900.00, 20, 'iphone14.jpg'),
++('Apple', 'iPhone 15', 79900.00, 25, 'iphone15.jpg'),
++('Apple', 'iPhone 15 Pro', 134900.00, 10, 'iphone15pro_white.png'),
++('Apple', 'iPhone 15 Pro Max', 159900.00, 5, 'iphone15promax.png'),
++('Samsung', 'Galaxy S21', 49999.00, 12, 'samsung.png'),
++('Samsung', 'Galaxy S22', 62999.00, 18, 'galaxys22.png'),
++('Samsung', 'Galaxy S23', 74999.00, 22, 'samsung.png'),
++('Samsung', 'Galaxy A14', 14999.00, 30, 'galaxy14.jpg'),
++('Samsung', 'Galaxy A54', 38999.00, 15, 'galaxya54.png'),
++('OnePlus', 'OnePlus 9', 37999.00, 10, 'oneplus.png'),
++('OnePlus', 'OnePlus 10 Pro', 61999.00, 8, 'oneplus10pro.png'),
++('OnePlus', 'OnePlus 11R', 39999.00, 25, 'oneplus.png'),
++('OnePlus', 'Nord CE 3', 26999.00, 40, 'oneplus.png'),
++('Realme', 'Narzo 60', 17999.00, 30, 'narzo60.jpg'),
++('Realme', 'GT Neo 3', 38999.00, 15, 'realme_gtneo3.png');
++INSERT INTO accessories (name, brand, type, watts, compatible_model, price, stock) VALUES
++('20W USB-C Power Adapter', 'Apple', 'Charger', 20, 'iPhone 15', 1900.00, 50),
++('AirPods Pro', 'Apple', 'Earphones', NULL, 'iPhone 15', 24900.00, 20),
++('Clear Case with MagSafe', 'Apple', 'Case', NULL, 'iPhone 15', 4900.00, 30),
++('80W SuperVOOC Charger', 'OnePlus', 'Charger', 80, 'OnePlus 11R', 2999.00, 40),
++('Buds Pro 2', 'OnePlus', 'Earphones', NULL, 'OnePlus 11R', 11999.00, 15),
++('Sandstone Bumper Case', 'OnePlus', 'Case', NULL, 'OnePlus 11R', 999.00, 50);
+diff --git a/MobileShowroom/src/main/resources/schema.sql b/MobileShowroom/src/main/resources/schema.sql
+new file mode 100644
+index 0000000..aa35b1c
+--- /dev/null
++++ b/MobileShowroom/src/main/resources/schema.sql
+@@ -0,0 +1,53 @@
++CREATE TABLE IF NOT EXISTS users (
++    id INT AUTO_INCREMENT PRIMARY KEY,
++    username VARCHAR(50) NOT NULL UNIQUE,
++    password VARCHAR(255) NOT NULL
++);
++CREATE TABLE IF NOT EXISTS mobiles (
++    id INT AUTO_INCREMENT PRIMARY KEY,
++    brand VARCHAR(100) NOT NULL,
++    model VARCHAR(100) NOT NULL,
++    price DECIMAL(10,2) NOT NULL CHECK (price >= 0),
++    quantity INT NOT NULL CHECK (quantity >= 0),
++    image_url VARCHAR(500),
++    UNIQUE (brand, model)
++);
++CREATE TABLE IF NOT EXISTS customers (
++    id INT AUTO_INCREMENT PRIMARY KEY,
++    name VARCHAR(100) NOT NULL,
++    mobile_number VARCHAR(15) NOT NULL,
++    email VARCHAR(254),
++    aadhar_number VARCHAR(12),
++    address TEXT
++);
++CREATE TABLE IF NOT EXISTS bills (
++    id INT AUTO_INCREMENT PRIMARY KEY,
++    customer_id INT NOT NULL,
++    mobile_id INT NOT NULL,
++    quantity INT NOT NULL CHECK (quantity > 0),
++    unit_price DECIMAL(10,2) NOT NULL,
++    total_amount DECIMAL(15,2) NOT NULL,
++    gst_percentage DECIMAL(5,2) NOT NULL DEFAULT 0,
++    bill_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
++    status VARCHAR(15) NOT NULL DEFAULT 'ACTIVE',
++    FOREIGN KEY (customer_id) REFERENCES customers(id),
++    FOREIGN KEY (mobile_id) REFERENCES mobiles(id)
++);
++CREATE TABLE IF NOT EXISTS accessories (
++    id INT AUTO_INCREMENT PRIMARY KEY,
++    name VARCHAR(100) NOT NULL,
++    brand VARCHAR(100) NOT NULL,
++    type VARCHAR(50) NOT NULL,
++    watts INT,
++    compatible_model VARCHAR(100) NOT NULL,
++    price DECIMAL(10,2) NOT NULL CHECK (price >= 0),
++    stock INT NOT NULL CHECK (stock >= 0)
++);
++CREATE TABLE IF NOT EXISTS bill_accessories (
++    id INT AUTO_INCREMENT PRIMARY KEY,
++    bill_id INT NOT NULL,
++    accessory_id INT NOT NULL,
++    price DECIMAL(10,2) NOT NULL,
++    FOREIGN KEY (bill_id) REFERENCES bills(id),
++    FOREIGN KEY (accessory_id) REFERENCES accessories(id)
++);
+diff --git a/MobileShowroom/src/main/webapp/accessories.jsp b/MobileShowroom/src/main/webapp/accessories.jsp
+index 5c3d417..9380bb7 100644
+--- a/MobileShowroom/src/main/webapp/accessories.jsp
++++ b/MobileShowroom/src/main/webapp/accessories.jsp
+@@ -1,4 +1,5 @@
+ <%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
++<%@ page import="com.showroom.util.Inputs" %>
+ <%@ page import="com.showroom.model.Accessory" %>
+ <%@ page import="java.util.List" %>
+ <%
+@@ -79,17 +80,17 @@
+             <a href="AccessoriesServlet">Accessories</a>
+             <a href="billing.jsp">Billing</a>
+             <a href="report.jsp">Reports</a>
+-            <a href="LogoutServlet">Logout</a>
++            <a href="customers.jsp">Customers</a><form action="LogoutServlet" method="POST" class="nav-logout"><input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>"><button type="submit">Logout</button></form>
+         </div>
+     </nav>
+ 
+-    <div class="container">
++    <div class="container"><% String err=request.getParameter("error");if(err!=null){ %><p class="error-msg"><%= Inputs.escape(err) %></p><% } %>
+         
+         <% 
+             String msg = request.getParameter("msg"); 
+             if(msg != null) {
+         %>
+-            <div class="success-msg"><%= msg %></div>
++            <div class="success-msg"><%= Inputs.escape(msg) %></div>
+         <% } %>
+ 
+         <div style="display: flex; justify-content: space-between; align-items: center; margin: 2rem 0;">
+@@ -114,7 +115,7 @@
+                         <th>Model</th>
+                         <th>Watts</th>
+                         <th>Price</th>
+-                        <th>Stock</th>
++                        <th>Stock</th><th>Update stock</th>
+                     </tr>
+                 </thead>
+                 <tbody>
+@@ -125,11 +126,11 @@
+                         else if("Headphones".equals(acc.getType())) icon = "🎧";
+                         else if("Case".equals(acc.getType())) icon = "📱";
+                     %>
+-                    <tr class="acc-row" data-type="<%= acc.getType() %>">
++                    <tr class="acc-row" data-type="<%= Inputs.escape(acc.getType()) %>">
+                         <td class="icon-col"><%= icon %></td>
+-                        <td style="font-weight: bold;"><%= acc.getName() %></td>
+-                        <td><%= acc.getBrand() %></td>
+-                        <td><%= acc.getModel() %></td>
++                        <td style="font-weight: bold;"><%= Inputs.escape(acc.getName()) %></td>
++                        <td><%= Inputs.escape(acc.getBrand()) %></td>
++                        <td><%= Inputs.escape(acc.getModel()) %></td>
+                         <td><%= acc.getWatts() != null ? acc.getWatts() + "W" : "-" %></td>
+                         <td style="color: #10b981; font-weight: bold;">₹<%= String.format("%.2f", acc.getPrice()) %></td>
+                         <td>
+@@ -138,7 +139,7 @@
+                             <% } else { %>
+                                 <%= acc.getStock() %>
+                             <% } %>
+-                        </td>
++                        </td><td><form action="AccessoryServlet" method="POST"><input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>"><input type="hidden" name="action" value="stock"><input type="hidden" name="id" value="<%= acc.getId() %>"><input aria-label="New stock" name="stock" type="number" min="0" max="1000000" value="<%= acc.getStock() %>" required style="width:6rem"><button type="submit">Save</button></form></td>
+                     </tr>
+                     <% } %>
+                 </tbody>
+diff --git a/MobileShowroom/src/main/webapp/addAccessory.jsp b/MobileShowroom/src/main/webapp/addAccessory.jsp
+index 9dd7e92..dadf106 100644
+--- a/MobileShowroom/src/main/webapp/addAccessory.jsp
++++ b/MobileShowroom/src/main/webapp/addAccessory.jsp
+@@ -1,4 +1,5 @@
+ <%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
++<%@ page import="com.showroom.util.Inputs" %>
+ <%
+     if (session.getAttribute("admin") == null) {
+         response.sendRedirect("login.jsp");
+@@ -38,7 +39,7 @@
+             <a href="AccessoriesServlet">Accessories</a>
+             <a href="billing.jsp">Billing</a>
+             <a href="report.jsp">Reports</a>
+-            <a href="LogoutServlet">Logout</a>
++            <a href="customers.jsp">Customers</a><form action="LogoutServlet" method="POST" class="nav-logout"><input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>"><button type="submit">Logout</button></form>
+         </div>
+     </nav>
+ 
+@@ -48,13 +49,14 @@
+             <h2 style="text-align: center; margin-bottom: 2rem;">🔌 Add Accessory</h2>
+             
+             <% String error = request.getParameter("error"); if(error != null) { %>
+-                <div class="error-msg"><%= error %></div>
++                <div class="error-msg"><%= Inputs.escape(error) %></div>
+             <% } %>
+             <% String msg = request.getParameter("msg"); if(msg != null) { %>
+-                <div class="success-msg"><%= msg %></div>
++                <div class="success-msg"><%= Inputs.escape(msg) %></div>
+             <% } %>
+ 
+             <form action="AccessoryServlet" method="POST">
++                <input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>">
+                 <input type="hidden" name="action" value="add">
+                 
+                 <div class="form-group">
+diff --git a/MobileShowroom/src/main/webapp/addMobile.jsp b/MobileShowroom/src/main/webapp/addMobile.jsp
+index d46f285..4c731f4 100644
+--- a/MobileShowroom/src/main/webapp/addMobile.jsp
++++ b/MobileShowroom/src/main/webapp/addMobile.jsp
+@@ -1,4 +1,5 @@
+ <%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
++<%@ page import="com.showroom.util.Inputs" %>
+ <%
+     if (session.getAttribute("admin") == null) {
+         response.sendRedirect("login.jsp");
+@@ -24,7 +25,7 @@
+             <a href="AccessoriesServlet">Accessories</a>
+             <a href="billing.jsp">Billing</a>
+             <a href="report.jsp">Reports</a>
+-            <a href="LogoutServlet">Logout</a>
++            <a href="customers.jsp">Customers</a><form action="LogoutServlet" method="POST" class="nav-logout"><input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>"><button type="submit">Logout</button></form>
+         </div>
+     </nav>
+ 
+@@ -37,10 +38,11 @@
+                 String error = request.getParameter("error"); 
+                 if(error != null) {
+             %>
+-                <div class="error-msg"><%= error %></div>
++                <div class="error-msg"><%= Inputs.escape(error) %></div>
+             <% } %>
+ 
+             <form action="MobileServlet" method="POST">
++                <input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>">
+                 <input type="hidden" name="action" value="add">
+                 
+                 <div class="form-group">
+@@ -64,8 +66,8 @@
+                 </div>
+                 
+                 <div class="form-group">
+-                    <input type="url" name="image_url" id="image_url" placeholder=" " required>
+-                    <label for="image_url">Image URL</label>
++                    <input type="text" name="image_url" id="image_url" value="logo.png" maxlength="100" required>
++                    <label for="image_url">Packaged image filename</label>
+                 </div>
+                 
+                 <button type="submit" class="btn-glow">Add Mobile to Inventory</button>
+diff --git a/MobileShowroom/src/main/webapp/billing.jsp b/MobileShowroom/src/main/webapp/billing.jsp
+index 77055ee..e1e6d3f 100644
+--- a/MobileShowroom/src/main/webapp/billing.jsp
++++ b/MobileShowroom/src/main/webapp/billing.jsp
+@@ -1,4 +1,5 @@
+ <%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
++<%@ page import="com.showroom.util.Inputs" %>
+ <%@ page import="com.showroom.dao.MobileDAO, com.showroom.dao.AccessoryDAO, com.showroom.model.Mobile, com.showroom.model.Accessory, java.util.List" %>
+ <%
+     if (session.getAttribute("admin") == null) {
+@@ -18,11 +19,7 @@
+     <link rel="stylesheet" href="${pageContext.request.contextPath}/css/style.css">
+     <script>
+         // Load Java data into JavaScript array for dynamic dropdowns
+-        const mobileData = [
+-            <% for (Mobile m : allMobiles) { %>
+-                { id: <%= m.getId() %>, brand: "<%= m.getBrand() %>", model: "<%= m.getModel() %>", price: <%= m.getPrice() %>, quantity: <%= m.getQuantity() %> },
+-            <% } %>
+-        ];
++        const mobileData = <%= new com.google.gson.Gson().toJson(allMobiles) %>;
+ 
+         let selectedAccessories = [];
+ 
+@@ -88,11 +85,11 @@
+                     if (acc.watts && acc.watts > 0) {
+                         displayName = acc.watts + "W " + acc.name;
+                     }
+-                    card.innerHTML = "" +
+-                        "<p class='acc-name'>" + displayName + "</p>" +
+-                        "<p class='acc-price'>₹" + acc.price.toFixed(2) + "</p>" +
+-                        "<button type='button' class='btn-glow' style='padding: 5px 10px; font-size: 0.8rem; width:100%;' " +
+-                        "onclick=\"addAccessory(" + acc.id + ", '" + displayName.replace(/'/g, "\\\\'") + "', " + acc.price + ")\">+ Add</button>";
++                    const title = document.createElement("p"); title.className="acc-name"; title.textContent=displayName;
++                    const price = document.createElement("p"); price.className="acc-price"; price.textContent="₹"+acc.price.toFixed(2);
++                    const add = document.createElement("button"); add.type="button"; add.className="btn-glow"; add.textContent="+ Add";
++                    add.addEventListener("click",()=>addAccessory(acc.id,displayName,acc.price,acc.stock));
++                    card.append(title, price, add);
+                     container.appendChild(card);
+                 });
+             } catch (error) {
+@@ -101,7 +98,8 @@
+             }
+         }
+ 
+-        function addAccessory(id, name, price) {
++        function addAccessory(id, name, price, stock) {
++            if (selectedAccessories.filter(a => a.id === id).length >= stock) { alert("No further stock for this accessory."); return; }
+             selectedAccessories.push({ id, name, price });
+             calculateTotal();
+             renderSelectedAccessories();
+@@ -129,10 +127,10 @@
+                     item.style.border = "1px solid var(--border)";
+                     item.style.color = "var(--text)";
+                     
+-                    item.innerHTML = 
+-                        "<span>" + acc.name + " - ₹" + acc.price.toFixed(2) + "</span>" +
+-                        "<button type='button' style='background: none; border: none; color: #ef4444; font-weight: bold; cursor:pointer;' onclick='removeAccessory(" + index + ")'>X</button>" +
+-                        "<input type='hidden' name='accessoryIds' value='" + acc.id + "'>";
++                    const label=document.createElement("span"); label.textContent=acc.name+" - ₹"+acc.price.toFixed(2);
++                    const remove=document.createElement("button"); remove.type="button"; remove.textContent="Remove"; remove.addEventListener("click",()=>removeAccessory(index));
++                    const input=document.createElement("input"); input.type="hidden"; input.name="accessoryIds"; input.value=acc.id;
++                    item.append(label,remove,input);
+                     container.appendChild(item);
+                 });
+             }
+@@ -168,7 +166,7 @@
+             <a href="AccessoriesServlet">Accessories</a>
+             <a href="billing.jsp">Billing</a>
+             <a href="report.jsp">Reports</a>
+-            <a href="LogoutServlet">Logout</a>
++            <a href="customers.jsp">Customers</a><form action="LogoutServlet" method="POST" class="nav-logout"><input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>"><button type="submit">Logout</button></form>
+         </div>
+     </nav>
+ 
+@@ -178,10 +176,11 @@
+             <h2 style="text-align: center; margin-bottom: 2rem;">Customer Billing</h2>
+             
+             <% String error = request.getParameter("error"); if(error != null) { %>
+-                <div class="error-msg"><%= error %></div>
++                <div class="error-msg"><%= Inputs.escape(error) %></div>
+             <% } %>
+ 
+             <form action="BillingServlet" method="POST">
++                <input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>">
+                 <input type="hidden" name="action" value="process">
+                 <input type="hidden" name="price" id="price" value="0">
+                 <input type="hidden" name="total_amount" id="total_amount" value="0">
+@@ -199,12 +198,8 @@
+                 </div>
+                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+                     <div class="form-group">
+-                        <input type="email" name="email" id="email" placeholder=" " required>
+-                        <label for="email">Email Address</label>
+-                    </div>
+-                    <div class="form-group">
+-                        <input type="text" name="aadhar" id="aadhar" placeholder=" ">
+-                        <label for="aadhar">Aadhar Number (Optional)</label>
++                        <input type="email" name="email" id="email" maxlength="254" placeholder=" ">
++                        <label for="email">Email Address (optional)</label>
+                     </div>
+                 </div>
+                 <div class="form-group">
+@@ -218,7 +213,7 @@
+                         <select name="brand" id="brand" onchange="onBrandChange()" required>
+                             <option value="">-- Select Brand --</option>
+                             <% for(String brand : brands) { %>
+-                                <option value="<%= brand %>"><%= brand %></option>
++                                <option value="<%= Inputs.escape(brand) %>"><%= Inputs.escape(brand) %></option>
+                             <% } %>
+                         </select>
+                         <label for="brand" style="top: 0; font-size: 0.8rem; background: var(--background); padding: 0 5px; color: var(--primary);">Brand</label>
+@@ -241,7 +236,7 @@
+                         <label for="quantity">Quantity</label>
+                     </div>
+                     <div class="form-group">
+-                        <input type="number" name="gst" id="gst" step="0.01" min="0" placeholder=" " oninput="calculateTotal()" required>
++                        <input type="number" name="gst" id="gst" step="0.01" min="0" max="100" value="18" placeholder=" " oninput="calculateTotal()" required>
+                         <label for="gst">GST (%)</label>
+                     </div>
+                 </div>
+@@ -262,6 +257,7 @@
+                     <label for="total_amount_display">Final Total (Incl. GST)</label>
+                 </div>
+ 
++                <% if (!com.showroom.util.DBConnection.isDemo()) { %><label><input type="checkbox" name="email_invoice" value="yes"> Email invoice to the customer (with permission)</label><% } %>
+                 <button type="submit" class="btn-glow" style="margin-top: 2rem; padding: 16px;">Generate Bill & Invoice</button>
+             </form>
+         </div>
+diff --git a/MobileShowroom/src/main/webapp/css/style.css b/MobileShowroom/src/main/webapp/css/style.css
+index d67e317..efc0259 100644
+--- a/MobileShowroom/src/main/webapp/css/style.css
++++ b/MobileShowroom/src/main/webapp/css/style.css
+@@ -581,3 +581,15 @@ tr:hover {
+ .hover-preview-card .btn-view-more:hover {
+     filter: brightness(1.2);
+ }
++
++/* Accessible navigation and responsive administrative controls. */
++.nav-logout { display: inline-flex; margin: 0; }
++.nav-logout button { color: inherit; background: transparent; border: 1px solid currentColor; border-radius: .5rem; padding: .35rem .65rem; cursor: pointer; }
++button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid #22d3ee; outline-offset: 3px; }
++tr[hidden] { display: none; }
++@media (max-width: 760px) {
++  .navbar { flex-wrap: wrap; white-space: normal; gap: 8px; }
++  .nav-links { flex-wrap: wrap; gap: 8px; }
++  .table-container { overflow-x: auto; }
++  .glass-panel { max-width: 100%; overflow-wrap: anywhere; }
++}
+diff --git a/MobileShowroom/src/main/webapp/customers.jsp b/MobileShowroom/src/main/webapp/customers.jsp
+new file mode 100644
+index 0000000..8b51ed4
+--- /dev/null
++++ b/MobileShowroom/src/main/webapp/customers.jsp
+@@ -0,0 +1,7 @@
++<%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
++<%@ page import="com.showroom.dao.CustomerDAO,com.showroom.model.Customer,com.showroom.util.Inputs" %>
++<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Customers - TILLU GADGETS</title><link rel="stylesheet" href="${pageContext.request.contextPath}/css/style.css"></head>
++<body><nav class="navbar glass-panel"><div class="nav-brand">TILLU GADGETS 📱</div><div class="nav-links"><a href="dashboard.jsp">Dashboard</a><a href="addMobile.jsp">Inventory</a><a href="AccessoriesServlet">Accessories</a><a href="billing.jsp">Billing</a><a href="report.jsp">Reports</a><a href="customers.jsp">Customers</a><form action="LogoutServlet" method="POST" class="nav-logout"><input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>"><button type="submit">Logout</button></form></div></nav>
++<main class="container"><section class="glass-panel"><h2>Customer directory</h2><p>Customer records are available only to authenticated staff.</p>
++<input placeholder="Search customer name, phone or email" aria-label="Search customers" oninput="const q=this.value.toLowerCase();document.querySelectorAll('#customers tr').forEach(r=>r.hidden=!r.textContent.toLowerCase().includes(q));" style="width:100%;padding:.8rem;margin:1rem 0">
++<div class="table-container"><table><thead><tr><th>Name</th><th>Phone</th><th>Email</th></tr></thead><tbody id="customers"><% for(Customer c:new CustomerDAO().getAllCustomers()) { %><tr><td><%= Inputs.escape(c.getName()) %></td><td><%= Inputs.escape(c.getMobileNumber()) %></td><td><%= Inputs.escape(c.getEmail()) %></td></tr><% } %></tbody></table></div></section></main></body></html>
+diff --git a/MobileShowroom/src/main/webapp/dashboard.jsp b/MobileShowroom/src/main/webapp/dashboard.jsp
+index 1302313..6b90613 100644
+--- a/MobileShowroom/src/main/webapp/dashboard.jsp
++++ b/MobileShowroom/src/main/webapp/dashboard.jsp
+@@ -1,4 +1,5 @@
+ <%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
++<%@ page import="com.showroom.util.Inputs" %>
+ <%@ page import="com.showroom.dao.MobileDAO, com.showroom.dao.BillDAO, com.showroom.model.Mobile, com.showroom.model.Bill" %>
+ <%@ page import="java.util.List" %>
+ <%
+@@ -16,7 +17,7 @@
+     
+     int totalMobiles = allMobiles.stream().mapToInt(Mobile::getQuantity).sum();
+     int totalBrands = brands.size();
+-    double totalSales = allBills.stream().mapToDouble(Bill::getTotalAmount).sum();
++    double totalSales = allBills.stream().filter(b -> "ACTIVE".equals(b.getStatus())).mapToDouble(Bill::getTotalAmount).sum();
+ %>
+ <!DOCTYPE html>
+ <html lang="en">
+@@ -37,17 +38,18 @@
+             <a href="AccessoriesServlet">Accessories</a>
+             <a href="billing.jsp">Billing</a>
+             <a href="report.jsp">Reports</a>
+-            <a href="LogoutServlet">Logout</a>
++            <a href="customers.jsp">Customers</a><form action="LogoutServlet" method="POST" class="nav-logout"><input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>"><button type="submit">Logout</button></form>
+         </div>
+     </nav>
+ 
+     <div class="container">
++        <% String err = request.getParameter("error"); if(err != null) { %><p class="error-msg"><%= Inputs.escape(err) %></p><% } %>
+         
+         <% 
+             String msg = request.getParameter("msg"); 
+             if(msg != null) {
+         %>
+-            <div class="success-msg"><%= msg %></div>
++            <div class="success-msg"><%= Inputs.escape(msg) %></div>
+         <% } %>
+ 
+         <!-- Stats Section -->
+@@ -75,45 +77,31 @@
+         <!-- Brands Section -->
+         <% for(String brand : brands) { %>
+             <div class="brand-section">
+-                <h2><%= brand %></h2>
++                <h2><%= Inputs.escape(brand) %></h2>
+                 <div class="mobile-grid">
+                     <%
+                         List<Mobile> brandMobiles = mobileDAO.getMobilesByBrand(brand);
+                         for(Mobile m : brandMobiles) {
+                             boolean isLow = m.getQuantity() < 5;
+                             String imgSrc = m.getImageUrl();
+-                            if (imgSrc != null && !imgSrc.toLowerCase().startsWith("http")) {
++                            if (imgSrc != null && imgSrc.matches("[A-Za-z0-9_. -]+") && !imgSrc.contains("..")) {
+                                 imgSrc = request.getContextPath() + "/images/" + imgSrc;
+-                            }
++                            } else { imgSrc = "images/logo.png"; }
+                     %>
+                     <%
+-                        // Generate dynamic specification data based on the requested requirements!
+-                        String display = m.getBrand().equalsIgnoreCase("Apple") ? "6.1-inch Super Retina XDR" : "6.5-inch Dynamic AMOLED 2X";
+-                        if(m.getModel().contains("Pro Max") || m.getModel().contains("Ultra") || m.getModel().contains("Plus")) display = "6.7-inch Large Screen";
+-
+-                        String processor = m.getBrand().equalsIgnoreCase("Apple") ? ((m.getModel().contains("15") || m.getModel().contains("14 Pro")) ? "A17/A16 Bionic Chip" : "A15 Bionic Chip") 
+-                                         : (m.getBrand().equalsIgnoreCase("Samsung") ? "Snapdragon 8 Gen 2 / Exynos" : "MediaTek Dimensity / Snapdragon");
+-
+-                        String ramStorage = m.getModel().contains("Pro") ? "8GB RAM | 256GB/512GB Storage" : "6GB/8GB RAM | 128GB Storage";
+-                        
+-                        String camera = m.getBrand().equalsIgnoreCase("Apple") ? (m.getModel().contains("Pro") ? "48MP Main + 12MP Ultra Wide + 12MP Telephoto" : "12MP Dual Camera System")
+-                                      : "50MP Main + OIS + Ultra Wide Setup";
+-
+-                        String battery = m.getBrand().equalsIgnoreCase("Apple") ? "All-Day Battery Setup (Fast Charge)" : "5000mAh Battery with Super Fast Charging";
+-
+-                        String mockDesc = "The " + m.getBrand() + " " + m.getModel() + " delivers unparalleled performance, premium design, and cutting edge camera technology.";
+-                        String mockFeatures = "Display Size: " + display + " | Processor: " + processor + " | RAM & Storage: " + ramStorage + " | Camera Details: " + camera + " | Battery Capacity: " + battery;
++                        String mockDesc = m.getBrand() + " " + m.getModel() + " — inventory record.";
++                        String mockFeatures = "Stock: " + m.getQuantity() + " units | Product ID: " + m.getId();
+                     %>
+                     <div class="mobile-card glass-panel">
+-                        <img src="<%= imgSrc %>" 
+-                             alt="<%= m.getModel() %>" 
+-                             onerror="this.onerror=null; this.src='https://placehold.co/400x600/1a1a2e/ffffff.png?text=Not+Found';"
++                        <img src="<%= Inputs.escape(imgSrc) %>"
++                             alt="<%= Inputs.escape(m.getModel()) %>"
++                             onerror="this.onerror=null; this.src='images/logo.png';"
+                              data-id="<%= m.getId() %>"
+-                             data-name="<%= m.getBrand() %> <%= m.getModel() %>"
++                             data-name="<%= Inputs.escape(m.getBrand()) %> <%= Inputs.escape(m.getModel()) %>"
+                              data-price="₹<%= String.format("%.2f", m.getPrice()) %>"
+-                             data-desc="<%= mockDesc %>"
+-                             data-features="<%= mockFeatures %>"
+-                             aria-label="Preview details for <%= m.getModel() %>"
++                             data-desc="<%= Inputs.escape(mockDesc) %>"
++                             data-features="<%= Inputs.escape(mockFeatures) %>"
++                             aria-label="Preview details for <%= Inputs.escape(m.getModel()) %>"
+                              role="button"
+                         >
+                         <div class="price">₹<%= String.format("%.2f", m.getPrice()) %></div>
+@@ -122,7 +110,7 @@
+                         </div>
+                         <div style="display: flex; gap: 10px; margin-top: 15px; width: 100%;">
+                             <a href="editMobile.jsp?id=<%= m.getId() %>" class="btn-glow" style="flex: 1; background: linear-gradient(135deg, #10b981, #059669); text-align: center; text-decoration: none; padding: 10px; font-size: 1rem; margin-top: 0;">Edit</a>
+-                            <a href="deleteMobile?id=<%= m.getId() %>" class="btn-glow" style="flex: 1; background: linear-gradient(135deg, #ef4444, #dc2626); text-align: center; text-decoration: none; padding: 10px; font-size: 1rem; margin-top: 0;" onclick="return confirm('Are you sure you want to delete this mobile?');">Delete</a>
++                            <form action="deleteMobile" method="POST" onsubmit="return confirm('Delete this unsold mobile?');"><input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>"><input type="hidden" name="id" value="<%= m.getId() %>"><button type="submit" class="btn btn-delete">Delete</button></form>
+                         </div>
+                     </div>
+                     <% } %>
+@@ -156,15 +144,16 @@
+                     
+                     // Populate tooltip without using JS template literals to avoid JSP EL conflicts
+                     var featuresHtml = "";
++                    const safe = value => { const el = document.createElement("span"); el.textContent = value; return el.innerHTML; };
+                     var featuresArr = img.dataset.features.split('|');
+                     for (var i = 0; i < featuresArr.length; i++) {
+-                        featuresHtml += "<li>" + featuresArr[i] + "</li>";
++                        featuresHtml += "<li>" + safe(featuresArr[i]) + "</li>";
+                     }
+ 
+                     tooltip.innerHTML = 
+-                        "<h3 class='hp-title'>" + img.dataset.name + "</h3>" +
+-                        "<div class='hp-price'>" + img.dataset.price + "</div>" +
+-                        "<p class='hp-desc'>" + img.dataset.desc + "</p>" +
++                        "<h3 class='hp-title'>" + safe(img.dataset.name) + "</h3>" +
++                        "<div class='hp-price'>" + safe(img.dataset.price) + "</div>" +
++                        "<p class='hp-desc'>" + safe(img.dataset.desc) + "</p>" +
+                         "<ul class='hp-features'>" + featuresHtml + "</ul>" +
+                         "<a href='editMobile.jsp?id=" + img.dataset.id + "' class='btn-view-more'>View Details</a>";
+ 
+diff --git a/MobileShowroom/src/main/webapp/editMobile.jsp b/MobileShowroom/src/main/webapp/editMobile.jsp
+index 34c2c18..eef6f1c 100644
+--- a/MobileShowroom/src/main/webapp/editMobile.jsp
++++ b/MobileShowroom/src/main/webapp/editMobile.jsp
+@@ -1,4 +1,5 @@
+ <%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
++<%@ page import="com.showroom.util.Inputs" %>
+ <%@ page import="com.showroom.dao.MobileDAO, com.showroom.model.Mobile" %>
+ <%
+     if (session.getAttribute("admin") == null) {
+@@ -10,7 +11,7 @@
+         response.sendRedirect("dashboard.jsp?error=Invalid Mobile ID");
+         return;
+     }
+-    int id = Integer.parseInt(idParam);
++    int id; try { id = Integer.parseInt(idParam); } catch(NumberFormatException ex){response.sendError(400);return;}
+     MobileDAO dao = new MobileDAO();
+     Mobile mobile = dao.getMobileById(id);
+     if (mobile == null) {
+@@ -36,7 +37,7 @@
+             <a href="addMobile.jsp">Inventory</a>
+             <a href="billing.jsp">Billing</a>
+             <a href="report.jsp">Reports</a>
+-            <a href="LogoutServlet">Logout</a>
++            <a href="customers.jsp">Customers</a><form action="LogoutServlet" method="POST" class="nav-logout"><input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>"><button type="submit">Logout</button></form>
+         </div>
+     </nav>
+ 
+@@ -49,20 +50,21 @@
+                 String error = request.getParameter("error"); 
+                 if(error != null) {
+             %>
+-                <div class="error-msg"><%= error %></div>
++                <div class="error-msg"><%= Inputs.escape(error) %></div>
+             <% } %>
+ 
+             <form action="MobileServlet" method="POST">
++                <input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>">
+                 <input type="hidden" name="action" value="edit">
+                 <input type="hidden" name="id" value="<%= mobile.getId() %>">
+                 
+                 <div class="form-group">
+-                    <input type="text" name="brand" id="brand" value="<%= mobile.getBrand() %>" required autocomplete="off">
++                    <input type="text" name="brand" id="brand" value="<%= Inputs.escape(mobile.getBrand()) %>" required autocomplete="off">
+                     <label for="brand" style="top: -10px; left: 10px; font-size: 0.85rem; background: transparent; color: var(--secondary);">Brand</label>
+                 </div>
+                 
+                 <div class="form-group">
+-                    <input type="text" name="model" id="model" value="<%= mobile.getModel() %>" required autocomplete="off">
++                    <input type="text" name="model" id="model" value="<%= Inputs.escape(mobile.getModel()) %>" required autocomplete="off">
+                     <label for="model" style="top: -10px; left: 10px; font-size: 0.85rem; background: transparent; color: var(--secondary);">Model Name</label>
+                 </div>
+                 
+@@ -77,8 +79,8 @@
+                 </div>
+                 
+                 <div class="form-group">
+-                    <input type="text" name="image_url" id="image_url" value="<%= mobile.getImageUrl() %>" required autocomplete="off">
+-                    <label for="image_url" style="top: -10px; left: 10px; font-size: 0.85rem; background: transparent; color: var(--secondary);">Image URL</label>
++                    <input type="text" name="image_url" id="image_url" value="<%= Inputs.escape(mobile.getImageUrl()) %>" required autocomplete="off">
++                    <label for="image_url" style="top: -10px; left: 10px; font-size: 0.85rem; background: transparent; color: var(--secondary);">Packaged image filename</label>
+                 </div>
+                 
+                 <button type="submit" class="btn-glow">Save Changes</button>
+diff --git a/MobileShowroom/src/main/webapp/editSaleReport.jsp b/MobileShowroom/src/main/webapp/editSaleReport.jsp
+index 709d717..6c54afc 100644
+--- a/MobileShowroom/src/main/webapp/editSaleReport.jsp
++++ b/MobileShowroom/src/main/webapp/editSaleReport.jsp
+@@ -1,4 +1,5 @@
+ <%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
++<%@ page import="com.showroom.util.Inputs" %>
+ <%@ page import="com.showroom.model.Bill" %>
+ <%
+     if (session.getAttribute("admin") == null) {
+@@ -29,7 +30,7 @@
+             <a href="addMobile.jsp">Inventory</a>
+             <a href="billing.jsp">Billing</a>
+             <a href="report.jsp">Reports</a>
+-            <a href="LogoutServlet">Logout</a>
++            <a href="customers.jsp">Customers</a><form action="LogoutServlet" method="POST" class="nav-logout"><input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>"><button type="submit">Logout</button></form>
+         </div>
+     </nav>
+ 
+@@ -42,14 +43,15 @@
+                 String error = request.getParameter("error"); 
+                 if(error != null) {
+             %>
+-                <div class="error-msg"><%= error %></div>
++                <div class="error-msg"><%= Inputs.escape(error) %></div>
+             <% } %>
+ 
+             <form action="editSale" method="POST">
++                <input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>">
+                 <input type="hidden" name="id" value="<%= sale.getId() %>">
+                 
+                 <div class="form-group">
+-                    <input type="text" name="customerName" id="customerName" value="<%= sale.getCustomer().getName() %>" required autocomplete="off">
++                    <input type="text" name="customerName" id="customerName" value="<%= Inputs.escape(sale.getCustomer().getName()) %>" required autocomplete="off">
+                     <label for="customerName" style="top: -10px; left: 10px; font-size: 0.85rem; background: transparent; color: var(--secondary);">Customer Name</label>
+                 </div>
+                 
+@@ -59,8 +61,8 @@
+                 </div>
+                 
+                 <div class="form-group">
+-                    <input type="number" step="0.01" name="totalAmount" id="totalAmount" value="<%= sale.getTotalAmount() %>" required autocomplete="off">
+-                    <label for="totalAmount" style="top: -10px; left: 10px; font-size: 0.85rem; background: transparent; color: var(--secondary);">Total Amount (INR ₹)</label>
++                    <input type="number" step="0.01" id="totalAmount" readonly value="<%= sale.getTotalAmount() %>" required autocomplete="off">
++                    <label for="totalAmount" style="top: -10px; left: 10px; font-size: 0.85rem; background: transparent; color: var(--secondary);">Previous total (recalculated on save)</label>
+                 </div>
+                 
+                 <button type="submit" class="btn-glow">Save Changes</button>
+diff --git a/MobileShowroom/src/main/webapp/index.jsp b/MobileShowroom/src/main/webapp/index.jsp
+index cfca189..8fbddd2 100644
+--- a/MobileShowroom/src/main/webapp/index.jsp
++++ b/MobileShowroom/src/main/webapp/index.jsp
+@@ -1,2 +1,3 @@
+ <%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
++<%@ page import="com.showroom.util.Inputs" %>
+ <jsp:forward page="login.jsp" />
+diff --git a/MobileShowroom/src/main/webapp/invoice.jsp b/MobileShowroom/src/main/webapp/invoice.jsp
+index b968926..12f127d 100644
+--- a/MobileShowroom/src/main/webapp/invoice.jsp
++++ b/MobileShowroom/src/main/webapp/invoice.jsp
+@@ -1,10 +1,15 @@
+ <%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
++<%@ page import="com.showroom.util.Inputs" %>
+ <%
+     if (session.getAttribute("admin") == null) {
+         response.sendRedirect("login.jsp");
+         return;
+     }
+     String billId = request.getParameter("billId");
++    int parsedId;
++    try { parsedId=Inputs.integer(billId,1,Integer.MAX_VALUE,"invoice"); }
++    catch(IllegalArgumentException e){response.sendError(400);return;}
++    if(new com.showroom.dao.BillDAO().getBillById(parsedId)==null){response.sendError(404);return;}
+ %>
+ <!DOCTYPE html>
+ <html lang="en">
+@@ -25,7 +30,7 @@
+             <a href="AccessoriesServlet">Accessories</a>
+             <a href="billing.jsp">Billing</a>
+             <a href="report.jsp">Reports</a>
+-            <a href="LogoutServlet">Logout</a>
++            <a href="customers.jsp">Customers</a><form action="LogoutServlet" method="POST" class="nav-logout"><input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>"><button type="submit">Logout</button></form>
+         </div>
+     </nav>
+ 
+@@ -34,7 +39,7 @@
+         <div class="invoice-box glass-panel">
+             <h1>✓</h1>
+             <h2 style="margin-bottom: 1rem;">Bill Generated Successfully!</h2>
+-            <p style="color: var(--text-muted); margin-bottom: 1rem;">Invoice #<%= billId %> has been generated and inventory has been updated.</p>
++            <p style="color: var(--text-muted); margin-bottom: 1rem;">Invoice #<%= Inputs.escape(billId) %> has been generated and inventory has been updated.</p>
+ 
+             <% String emailSent = request.getParameter("emailSent"); 
+                if("true".equals(emailSent)) { %>
+@@ -45,7 +50,7 @@
+                 <p style="margin-bottom: 2rem;"></p>
+             <% } %>
+             
+-            <a href="BillingServlet?action=download&billId=<%= billId %>" class="btn-glow" style="display: inline-block; text-decoration: none; margin-bottom: 1rem; width: auto; padding: 15px 30px;">
++            <a href="BillingServlet?action=download&billId=<%= Inputs.escape(billId) %>" class="btn-glow" style="display: inline-block; text-decoration: none; margin-bottom: 1rem; width: auto; padding: 15px 30px;">
+                 Download PDF Invoice
+             </a>
+             <br>
+diff --git a/MobileShowroom/src/main/webapp/login.jsp b/MobileShowroom/src/main/webapp/login.jsp
+index 7556580..b85b373 100644
+--- a/MobileShowroom/src/main/webapp/login.jsp
++++ b/MobileShowroom/src/main/webapp/login.jsp
+@@ -1,4 +1,5 @@
+ <%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
++<%@ page import="com.showroom.util.Inputs" %>
+ <!DOCTYPE html>
+ <html lang="en">
+ <head>
+@@ -253,10 +254,11 @@
+             String error = request.getParameter("error"); 
+             if(error != null) {
+         %>
+-            <div class="error-msg"><i class="fa-solid fa-circle-exclamation" style="margin-right: 8px;"></i><%= error %></div>
++            <div class="error-msg"><i class="fa-solid fa-circle-exclamation" style="margin-right: 8px;"></i><%= Inputs.escape(error) %></div>
+         <% } %>
+ 
+         <form action="LoginServlet" method="POST">
++                <input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>">
+             <div class="form-group">
+                 <input type="text" name="username" id="username" class="form-control" placeholder="Username" required autocomplete="off">
+                 <i class="fa-regular fa-user"></i>
+@@ -271,7 +273,8 @@
+         </form>
+ 
+         <div class="extra-links">
+-            <a href="#" class="forgot-password">Forgot Password?</a>
++            <p class="forgot-password">Contact your showroom administrator for password assistance.</p>
++            <% if (com.showroom.util.DBConnection.isDemo()) { %><p>Local demo mode: use sample data only. Email delivery is disabled.</p><% } %>
+         </div>
+     </div>
+ 
+diff --git a/MobileShowroom/src/main/webapp/report.jsp b/MobileShowroom/src/main/webapp/report.jsp
+index 4cec817..7ede83a 100644
+--- a/MobileShowroom/src/main/webapp/report.jsp
++++ b/MobileShowroom/src/main/webapp/report.jsp
+@@ -1,4 +1,5 @@
+ <%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
++<%@ page import="com.showroom.util.Inputs" %>
+ <%@ page import="com.showroom.dao.BillDAO, com.showroom.model.Bill, java.util.List" %>
+ <%
+     if (session.getAttribute("admin") == null) {
+@@ -27,7 +28,7 @@
+             <a href="AccessoriesServlet">Accessories</a>
+             <a href="billing.jsp">Billing</a>
+             <a href="report.jsp">Reports</a>
+-            <a href="LogoutServlet">Logout</a>
++            <a href="customers.jsp">Customers</a><form action="LogoutServlet" method="POST" class="nav-logout"><input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>"><button type="submit">Logout</button></form>
+         </div>
+     </nav>
+ 
+@@ -39,8 +40,10 @@
+                 <a href="ExportServlet" class="btn-glow" style="text-decoration: none; width: auto; padding: 10px 20px;">Export to Excel</a>
+             </div>
+             
++            <% for(String key : new String[]{"error","success"}) { String message=request.getParameter(key); if(message!=null) { %><p class="<%= key.equals("error") ? "error-msg" : "success-msg" %>"><%= Inputs.escape(message) %></p><% }} %>
++            <input aria-label="Search sales" placeholder="Search invoice, customer, or product" oninput="filterRows(this,'sales-table')" style="margin-bottom:1rem;width:100%;padding:.8rem">
+             <div class="table-container">
+-                <table>
++                <table id="sales-table">
+                     <thead>
+                         <tr>
+                             <th>Bill ID</th>
+@@ -49,28 +52,26 @@
+                             <th>Qty</th>
+                             <th>Total Amount (₹)</th>
+                             <th>Date</th>
+-                            <th>Action</th>
++                            <th>Status</th><th>Action</th>
+                         </tr>
+                     </thead>
+                     <tbody>
+                         <% for(Bill b : bills) { %>
+                         <tr>
+                             <td>#<%= b.getId() %></td>
+-                            <td><%= b.getCustomer().getName() %></td>
+-                            <td><%= b.getMobile().getBrand() %> <%= b.getMobile().getModel() %></td>
++                            <td><%= Inputs.escape(b.getCustomer().getName()) %></td>
++                            <td><%= Inputs.escape(b.getMobile().getBrand()) %> <%= Inputs.escape(b.getMobile().getModel()) %></td>
+                             <td><%= b.getQuantity() %></td>
+                             <td style="color: #22c55e; font-weight: bold;">₹<%= String.format("%.2f", b.getTotalAmount()) %></td>
+-                            <td><%= b.getBillDate() %></td>
++                            <td><%= b.getBillDate() %></td><td><%= Inputs.escape(b.getStatus()) %></td>
+                             <td>
+                                 <a href="BillingServlet?action=download&billId=<%= b.getId() %>" class="btn-outline" style="padding: 5px 10px; font-size: 0.9rem; margin-bottom: 5px; display: inline-block;">📄 Invoice</a>
+-                                <div style="display: flex; gap: 5px; margin-top: 5px;">
++                                <% if ("ACTIVE".equals(b.getStatus())) { %><div style="display: flex; gap: 5px; margin-top: 5px;">
+                                     <a href="editSale?id=<%= b.getId() %>" class="btn btn-edit" title="Edit">
+                                         ✏️ Update
+                                     </a>
+-                                    <a href="deleteSale?id=<%= b.getId() %>" class="btn btn-delete" onclick="return confirm('Are you sure you want to delete this sale?');" title="Delete">
+-                                        🗑️ Delete
+-                                    </a>
+-                                </div>
++                                    <form action="deleteSale" method="POST" onsubmit="return confirm('Cancel this invoice and restore stock?');"><input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>"><input type="hidden" name="id" value="<%= b.getId() %>"><button type="submit" class="btn btn-delete">Cancel sale</button></form>
++                                </div><% } %>
+                             </td>
+                         </tr>
+                         <% } %>
+@@ -81,5 +82,5 @@
+ 
+     </div>
+ 
+-</body>
++<script>function filterRows(input,id){const q=input.value.toLowerCase();document.querySelectorAll("#"+id+" tbody tr").forEach(r=>r.hidden=!r.textContent.toLowerCase().includes(q));}</script></body>
+ </html>
+diff --git a/MobileShowroom/src/test/java/com/showroom/SalesServiceTest.java b/MobileShowroom/src/test/java/com/showroom/SalesServiceTest.java
+new file mode 100644
+index 0000000..591e63d
+--- /dev/null
++++ b/MobileShowroom/src/test/java/com/showroom/SalesServiceTest.java
+@@ -0,0 +1,71 @@
++package com.showroom;
++
++import com.showroom.security.Passwords;
++import com.showroom.dao.BillDAO;
++import com.showroom.model.Bill;
++import com.showroom.service.SalesService;
++import com.showroom.util.*;
++import org.junit.*;
++import java.math.BigDecimal;
++import java.sql.*;
++import java.util.*;
++import static org.junit.Assert.*;
++
++public class SalesServiceTest {
++    @Before public void setup() throws Exception {
++        System.setProperty("showroom.demo","true");
++        System.setProperty("showroom.demo.url","jdbc:h2:mem:"+UUID.randomUUID()+";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");
++        try(Connection c=DBConnection.getConnection()){
++            DatabaseInitializer.executeResource(c,"/schema.sql");
++            DatabaseInitializer.executeResource(c,"/demo-data.sql");
++        }
++    }
++    @After public void cleanup() throws Exception {
++        try(Connection c=DBConnection.getConnection(); Statement s=c.createStatement()){ s.execute("SHUTDOWN"); }
++        finally {System.clearProperty("showroom.demo");System.clearProperty("showroom.demo.url");}
++    }
++    @Test public void createsBillUsingStoredPricesAndDeductsStock() throws Exception {
++        int mobile = value("SELECT id FROM mobiles WHERE model='iPhone 15'");
++        int accessory = value("SELECT id FROM accessories WHERE name='20W USB-C Power Adapter'");
++        int count = value("SELECT quantity FROM mobiles WHERE id="+mobile);
++        int stock = value("SELECT stock FROM accessories WHERE id="+accessory);
++        int id = SalesService.checkout("Demo Buyer","9999999999","buyer@example.com","Sample address",mobile,2,new BigDecimal("18"),Arrays.asList(accessory,accessory));
++        Bill b=new BillDAO().getBillById(id);
++        assertEquals(193048.00,b.getTotalAmount(),0.001);
++        assertEquals(79900.0,b.getUnitPrice(),0.001);
++        assertEquals(count-2,value("SELECT quantity FROM mobiles WHERE id="+mobile));
++        assertEquals(stock-2,value("SELECT stock FROM accessories WHERE id="+accessory));
++        SalesService.revise(id,"Demo Buyer Updated",1);
++        assertEquals(98766.00,new BillDAO().getBillById(id).getTotalAmount(),0.001);
++        assertEquals(count-1,value("SELECT quantity FROM mobiles WHERE id="+mobile));
++        SalesService.cancel(id);
++        assertEquals("CANCELLED",new BillDAO().getBillById(id).getStatus());
++        assertEquals(count,value("SELECT quantity FROM mobiles WHERE id="+mobile));
++        assertEquals(stock,value("SELECT stock FROM accessories WHERE id="+accessory));
++        try{SalesService.cancel(id);fail("Double cancellation must fail");}catch(IllegalArgumentException expected){}
++        assertEquals(count,value("SELECT quantity FROM mobiles WHERE id="+mobile));
++    }
++    @Test public void incompatibleAccessoryRollsBackAllChanges() throws Exception {
++        int mobile=value("SELECT id FROM mobiles WHERE model='iPhone 15'");
++        int accessory=value("SELECT id FROM accessories WHERE compatible_model='OnePlus 11R' LIMIT 1");
++        int before=value("SELECT quantity FROM mobiles WHERE id="+mobile);
++        try{SalesService.checkout("Test Buyer","9999999999","","",mobile,1,new BigDecimal("18"),Arrays.asList(accessory));fail("Expected rejection");}catch(IllegalArgumentException expected){}
++        assertEquals(before,value("SELECT quantity FROM mobiles WHERE id="+mobile));
++        assertEquals(0,value("SELECT COUNT(*) FROM bills"));
++        assertEquals(0,value("SELECT COUNT(*) FROM customers"));
++    }
++    @Test public void overstockIsRejected() throws Exception {
++        int mobile=value("SELECT id FROM mobiles WHERE model='iPhone 15'");
++        try{SalesService.checkout("Test Buyer","9999999999","","",mobile,1000,new BigDecimal("18"),Collections.emptyList());fail("Expected rejection");}catch(IllegalArgumentException expected){}
++        assertEquals(0,value("SELECT COUNT(*) FROM bills"));
++    }
++    @Test public void hashesPasswordsAndRejectsPlaintext(){
++        String hash=Passwords.hash("TestPassword-123!");
++        assertTrue(Passwords.verify("TestPassword-123!",hash));
++        assertFalse(Passwords.verify("wrong",hash));
++        assertFalse(Passwords.verify("admin123","admin123"));
++    }
++    private int value(String sql)throws SQLException{
++        try(Connection c=DBConnection.getConnection(); Statement s=c.createStatement(); ResultSet r=s.executeQuery(sql)){r.next();return r.getInt(1);}
++    }
++}
+diff --git a/README.md b/README.md
+index c67846c..70eeef3 100644
+--- a/README.md
++++ b/README.md
+@@ -1 +1,23 @@
+-MOBILE SHOWROOM MANAGEMENT
++# Mobile Showroom Management | Tillu Gadgets
++
++A full-stack Java web application to manage mobile phones, accessories, customers, sales, invoices and reports from one dashboard.
++
++Built with Java Servlets, JSP, JDBC, MySQL, Maven and Apache Tomcat. An opt-in H2 demo database makes it possible to explore the application locally without a separate database server.
++
++## Explore
++- [Project setup, configuration and architecture](MobileShowroom/README.md)
++- [Application source](MobileShowroom/src/main)
++- [Automated tests](MobileShowroom/src/test)
++- [Database schema](MobileShowroom/database.sql)
++
++## Highlights
++- Secure administrator login and session protection
++- Product and accessory inventory
++- Transactional checkout, server-calculated totals and stock control
++- Customer search, sales editing and cancellation with stock restoration
++- PDF invoices and Excel sales reports
++- Optional SMTP invoice delivery (disabled in local demo)
++
++**Academic project:** use fictional customer details in the demo. The supplied demo credentials are not for public deployment.
++
++Developed by Akshay Avula | [Portfolio](https://akshayavula07.github.io/portfolio/)
