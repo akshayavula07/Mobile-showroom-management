@@ -10,6 +10,8 @@ public class Bill {
     private double totalAmount;
     private double gstPercentage;
     private Timestamp billDate;
+    private double unitPrice;
+    private String status = "ACTIVE";
     
     // For joining views
     private Customer customer;
@@ -27,6 +29,10 @@ public class Bill {
         this.billDate = billDate;
     }
 
+    public double getUnitPrice() { return unitPrice; }
+    public void setUnitPrice(double value) { unitPrice = value; }
+    public String getStatus() { return status; }
+    public void setStatus(String value) { status = value; }
     public int getId() { return id; }
     public void setId(int id) { this.id = id; }
     public int getCustomerId() { return customerId; }
