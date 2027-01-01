@@ -1,4 +1,5 @@
 <%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
+<%@ page import="com.showroom.util.Inputs" %>
 <%@ page import="com.showroom.dao.MobileDAO, com.showroom.dao.AccessoryDAO, com.showroom.model.Mobile, com.showroom.model.Accessory, java.util.List" %>
 <%
     if (session.getAttribute("admin") == null) {
@@ -18,11 +19,7 @@
     <link rel="stylesheet" href="${pageContext.request.contextPath}/css/style.css">
     <script>
         // Load Java data into JavaScript array for dynamic dropdowns
-        const mobileData = [
-            <% for (Mobile m : allMobiles) { %>
-                { id: <%= m.getId() %>, brand: "<%= m.getBrand() %>", model: "<%= m.getModel() %>", price: <%= m.getPrice() %>, quantity: <%= m.getQuantity() %> },
-            <% } %>
-        ];
+        const mobileData = <%= new com.google.gson.Gson().toJson(allMobiles) %>;
 
         let selectedAccessories = [];
 
@@ -88,11 +85,11 @@
                     if (acc.watts && acc.watts > 0) {
                         displayName = acc.watts + "W " + acc.name;
                     }
-                    card.innerHTML = "" +
-                        "<p class='acc-name'>" + displayName + "</p>" +
-                        "<p class='acc-price'>₹" + acc.price.toFixed(2) + "</p>" +
-                        "<button type='button' class='btn-glow' style='padding: 5px 10px; font-size: 0.8rem; width:100%;' " +
-                        "onclick=\"addAccessory(" + acc.id + ", '" + displayName.replace(/'/g, "\\\\'") + "', " + acc.price + ")\">+ Add</button>";
+                    const title = document.createElement("p"); title.className="acc-name"; title.textContent=displayName;
+                    const price = document.createElement("p"); price.className="acc-price"; price.textContent="₹"+acc.price.toFixed(2);
+                    const add = document.createElement("button"); add.type="button"; add.className="btn-glow"; add.textContent="+ Add";
+                    add.addEventListener("click",()=>addAccessory(acc.id,displayName,acc.price,acc.stock));
+                    card.append(title, price, add);
                     container.appendChild(card);
                 });
             } catch (error) {
@@ -101,7 +98,8 @@
             }
         }
 
-        function addAccessory(id, name, price) {
+        function addAccessory(id, name, price, stock) {
+            if (selectedAccessories.filter(a => a.id === id).length >= stock) { alert("No further stock for this accessory."); return; }
             selectedAccessories.push({ id, name, price });
             calculateTotal();
             renderSelectedAccessories();
@@ -129,10 +127,10 @@
                     item.style.border = "1px solid var(--border)";
                     item.style.color = "var(--text)";
                     
-                    item.innerHTML = 
-                        "<span>" + acc.name + " - ₹" + acc.price.toFixed(2) + "</span>" +
-                        "<button type='button' style='background: none; border: none; color: #ef4444; font-weight: bold; cursor:pointer;' onclick='removeAccessory(" + index + ")'>X</button>" +
-                        "<input type='hidden' name='accessoryIds' value='" + acc.id + "'>";
+                    const label=document.createElement("span"); label.textContent=acc.name+" - ₹"+acc.price.toFixed(2);
+                    const remove=document.createElement("button"); remove.type="button"; remove.textContent="Remove"; remove.addEventListener("click",()=>removeAccessory(index));
+                    const input=document.createElement("input"); input.type="hidden"; input.name="accessoryIds"; input.value=acc.id;
+                    item.append(label,remove,input);
                     container.appendChild(item);
                 });
             }
@@ -168,7 +166,7 @@
             <a href="AccessoriesServlet">Accessories</a>
             <a href="billing.jsp">Billing</a>
             <a href="report.jsp">Reports</a>
-            <a href="LogoutServlet">Logout</a>
+            <a href="customers.jsp">Customers</a><form action="LogoutServlet" method="POST" class="nav-logout"><input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>"><button type="submit">Logout</button></form>
         </div>
     </nav>
 
@@ -178,10 +176,11 @@
             <h2 style="text-align: center; margin-bottom: 2rem;">Customer Billing</h2>
             
             <% String error = request.getParameter("error"); if(error != null) { %>
-                <div class="error-msg"><%= error %></div>
+                <div class="error-msg"><%= Inputs.escape(error) %></div>
             <% } %>
 
             <form action="BillingServlet" method="POST">
+                <input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>">
                 <input type="hidden" name="action" value="process">
                 <input type="hidden" name="price" id="price" value="0">
                 <input type="hidden" name="total_amount" id="total_amount" value="0">
@@ -199,12 +198,8 @@
                 </div>
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
                     <div class="form-group">
-                        <input type="email" name="email" id="email" placeholder=" " required>
-                        <label for="email">Email Address</label>
-                    </div>
-                    <div class="form-group">
-                        <input type="text" name="aadhar" id="aadhar" placeholder=" ">
-                        <label for="aadhar">Aadhar Number (Optional)</label>
+                        <input type="email" name="email" id="email" maxlength="254" placeholder=" ">
+                        <label for="email">Email Address (optional)</label>
                     </div>
                 </div>
                 <div class="form-group">
@@ -218,7 +213,7 @@
                         <select name="brand" id="brand" onchange="onBrandChange()" required>
                             <option value="">-- Select Brand --</option>
                             <% for(String brand : brands) { %>
-                                <option value="<%= brand %>"><%= brand %></option>
+                                <option value="<%= Inputs.escape(brand) %>"><%= Inputs.escape(brand) %></option>
                             <% } %>
                         </select>
                         <label for="brand" style="top: 0; font-size: 0.8rem; background: var(--background); padding: 0 5px; color: var(--primary);">Brand</label>
@@ -241,7 +236,7 @@
                         <label for="quantity">Quantity</label>
                     </div>
                     <div class="form-group">
-                        <input type="number" name="gst" id="gst" step="0.01" min="0" placeholder=" " oninput="calculateTotal()" required>
+                        <input type="number" name="gst" id="gst" step="0.01" min="0" max="100" value="18" placeholder=" " oninput="calculateTotal()" required>
                         <label for="gst">GST (%)</label>
                     </div>
                 </div>
@@ -262,6 +257,7 @@
                     <label for="total_amount_display">Final Total (Incl. GST)</label>
                 </div>
 
+                <% if (!com.showroom.util.DBConnection.isDemo()) { %><label><input type="checkbox" name="email_invoice" value="yes"> Email invoice to the customer (with permission)</label><% } %>
                 <button type="submit" class="btn-glow" style="margin-top: 2rem; padding: 16px;">Generate Bill & Invoice</button>
             </form>
         </div>

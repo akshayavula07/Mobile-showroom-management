@@ -1,4 +1,5 @@
 <%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
+<%@ page import="com.showroom.util.Inputs" %>
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -253,10 +254,11 @@
             String error = request.getParameter("error"); 
             if(error != null) {
         %>
-            <div class="error-msg"><i class="fa-solid fa-circle-exclamation" style="margin-right: 8px;"></i><%= error %></div>
+            <div class="error-msg"><i class="fa-solid fa-circle-exclamation" style="margin-right: 8px;"></i><%= Inputs.escape(error) %></div>
         <% } %>
 
         <form action="LoginServlet" method="POST">
+                <input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>">
             <div class="form-group">
                 <input type="text" name="username" id="username" class="form-control" placeholder="Username" required autocomplete="off">
                 <i class="fa-regular fa-user"></i>
@@ -271,7 +273,8 @@
         </form>
 
         <div class="extra-links">
-            <a href="#" class="forgot-password">Forgot Password?</a>
+            <p class="forgot-password">Contact your showroom administrator for password assistance.</p>
+            <% if (com.showroom.util.DBConnection.isDemo()) { %><p>Local demo mode: use sample data only. Email delivery is disabled.</p><% } %>
         </div>
     </div>
 

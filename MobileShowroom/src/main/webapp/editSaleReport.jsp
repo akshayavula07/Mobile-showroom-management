@@ -1,4 +1,5 @@
 <%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
+<%@ page import="com.showroom.util.Inputs" %>
 <%@ page import="com.showroom.model.Bill" %>
 <%
     if (session.getAttribute("admin") == null) {
@@ -29,7 +30,7 @@
             <a href="addMobile.jsp">Inventory</a>
             <a href="billing.jsp">Billing</a>
             <a href="report.jsp">Reports</a>
-            <a href="LogoutServlet">Logout</a>
+            <a href="customers.jsp">Customers</a><form action="LogoutServlet" method="POST" class="nav-logout"><input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>"><button type="submit">Logout</button></form>
         </div>
     </nav>
 
@@ -42,14 +43,15 @@
                 String error = request.getParameter("error"); 
                 if(error != null) {
             %>
-                <div class="error-msg"><%= error %></div>
+                <div class="error-msg"><%= Inputs.escape(error) %></div>
             <% } %>
 
             <form action="editSale" method="POST">
+                <input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>">
                 <input type="hidden" name="id" value="<%= sale.getId() %>">
                 
                 <div class="form-group">
-                    <input type="text" name="customerName" id="customerName" value="<%= sale.getCustomer().getName() %>" required autocomplete="off">
+                    <input type="text" name="customerName" id="customerName" value="<%= Inputs.escape(sale.getCustomer().getName()) %>" required autocomplete="off">
                     <label for="customerName" style="top: -10px; left: 10px; font-size: 0.85rem; background: transparent; color: var(--secondary);">Customer Name</label>
                 </div>
                 
@@ -59,8 +61,8 @@
                 </div>
                 
                 <div class="form-group">
-                    <input type="number" step="0.01" name="totalAmount" id="totalAmount" value="<%= sale.getTotalAmount() %>" required autocomplete="off">
-                    <label for="totalAmount" style="top: -10px; left: 10px; font-size: 0.85rem; background: transparent; color: var(--secondary);">Total Amount (INR ₹)</label>
+                    <input type="number" step="0.01" id="totalAmount" readonly value="<%= sale.getTotalAmount() %>" required autocomplete="off">
+                    <label for="totalAmount" style="top: -10px; left: 10px; font-size: 0.85rem; background: transparent; color: var(--secondary);">Previous total (recalculated on save)</label>
                 </div>
                 
                 <button type="submit" class="btn-glow">Save Changes</button>

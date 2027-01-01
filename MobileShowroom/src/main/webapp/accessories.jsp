@@ -1,4 +1,5 @@
 <%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
+<%@ page import="com.showroom.util.Inputs" %>
 <%@ page import="com.showroom.model.Accessory" %>
 <%@ page import="java.util.List" %>
 <%
@@ -79,17 +80,17 @@
             <a href="AccessoriesServlet">Accessories</a>
             <a href="billing.jsp">Billing</a>
             <a href="report.jsp">Reports</a>
-            <a href="LogoutServlet">Logout</a>
+            <a href="customers.jsp">Customers</a><form action="LogoutServlet" method="POST" class="nav-logout"><input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>"><button type="submit">Logout</button></form>
         </div>
     </nav>
 
-    <div class="container">
+    <div class="container"><% String err=request.getParameter("error");if(err!=null){ %><p class="error-msg"><%= Inputs.escape(err) %></p><% } %>
         
         <% 
             String msg = request.getParameter("msg"); 
             if(msg != null) {
         %>
-            <div class="success-msg"><%= msg %></div>
+            <div class="success-msg"><%= Inputs.escape(msg) %></div>
         <% } %>
 
         <div style="display: flex; justify-content: space-between; align-items: center; margin: 2rem 0;">
@@ -114,7 +115,7 @@
                         <th>Model</th>
                         <th>Watts</th>
                         <th>Price</th>
-                        <th>Stock</th>
+                        <th>Stock</th><th>Update stock</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -125,11 +126,11 @@
                         else if("Headphones".equals(acc.getType())) icon = "🎧";
                         else if("Case".equals(acc.getType())) icon = "📱";
                     %>
-                    <tr class="acc-row" data-type="<%= acc.getType() %>">
+                    <tr class="acc-row" data-type="<%= Inputs.escape(acc.getType()) %>">
                         <td class="icon-col"><%= icon %></td>
-                        <td style="font-weight: bold;"><%= acc.getName() %></td>
-                        <td><%= acc.getBrand() %></td>
-                        <td><%= acc.getModel() %></td>
+                        <td style="font-weight: bold;"><%= Inputs.escape(acc.getName()) %></td>
+                        <td><%= Inputs.escape(acc.getBrand()) %></td>
+                        <td><%= Inputs.escape(acc.getModel()) %></td>
                         <td><%= acc.getWatts() != null ? acc.getWatts() + "W" : "-" %></td>
                         <td style="color: #10b981; font-weight: bold;">₹<%= String.format("%.2f", acc.getPrice()) %></td>
                         <td>
@@ -138,7 +139,7 @@
                             <% } else { %>
                                 <%= acc.getStock() %>
                             <% } %>
-                        </td>
+                        </td><td><form action="AccessoryServlet" method="POST"><input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>"><input type="hidden" name="action" value="stock"><input type="hidden" name="id" value="<%= acc.getId() %>"><input aria-label="New stock" name="stock" type="number" min="0" max="1000000" value="<%= acc.getStock() %>" required style="width:6rem"><button type="submit">Save</button></form></td>
                     </tr>
                     <% } %>
                 </tbody>

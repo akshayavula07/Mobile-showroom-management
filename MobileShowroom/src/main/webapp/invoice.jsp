@@ -1,10 +1,15 @@
 <%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
+<%@ page import="com.showroom.util.Inputs" %>
 <%
     if (session.getAttribute("admin") == null) {
         response.sendRedirect("login.jsp");
         return;
     }
     String billId = request.getParameter("billId");
+    int parsedId;
+    try { parsedId=Inputs.integer(billId,1,Integer.MAX_VALUE,"invoice"); }
+    catch(IllegalArgumentException e){response.sendError(400);return;}
+    if(new com.showroom.dao.BillDAO().getBillById(parsedId)==null){response.sendError(404);return;}
 %>
 <!DOCTYPE html>
 <html lang="en">
@@ -25,7 +30,7 @@
             <a href="AccessoriesServlet">Accessories</a>
             <a href="billing.jsp">Billing</a>
             <a href="report.jsp">Reports</a>
-            <a href="LogoutServlet">Logout</a>
+            <a href="customers.jsp">Customers</a><form action="LogoutServlet" method="POST" class="nav-logout"><input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>"><button type="submit">Logout</button></form>
         </div>
     </nav>
 
@@ -34,7 +39,7 @@
         <div class="invoice-box glass-panel">
             <h1>✓</h1>
             <h2 style="margin-bottom: 1rem;">Bill Generated Successfully!</h2>
-            <p style="color: var(--text-muted); margin-bottom: 1rem;">Invoice #<%= billId %> has been generated and inventory has been updated.</p>
+            <p style="color: var(--text-muted); margin-bottom: 1rem;">Invoice #<%= Inputs.escape(billId) %> has been generated and inventory has been updated.</p>
 
             <% String emailSent = request.getParameter("emailSent"); 
                if("true".equals(emailSent)) { %>
@@ -45,7 +50,7 @@
                 <p style="margin-bottom: 2rem;"></p>
             <% } %>
             
-            <a href="BillingServlet?action=download&billId=<%= billId %>" class="btn-glow" style="display: inline-block; text-decoration: none; margin-bottom: 1rem; width: auto; padding: 15px 30px;">
+            <a href="BillingServlet?action=download&billId=<%= Inputs.escape(billId) %>" class="btn-glow" style="display: inline-block; text-decoration: none; margin-bottom: 1rem; width: auto; padding: 15px 30px;">
                 Download PDF Invoice
             </a>
             <br>

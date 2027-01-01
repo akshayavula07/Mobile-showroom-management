@@ -1,4 +1,5 @@
 <%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
+<%@ page import="com.showroom.util.Inputs" %>
 <%
     if (session.getAttribute("admin") == null) {
         response.sendRedirect("login.jsp");
@@ -38,7 +39,7 @@
             <a href="AccessoriesServlet">Accessories</a>
             <a href="billing.jsp">Billing</a>
             <a href="report.jsp">Reports</a>
-            <a href="LogoutServlet">Logout</a>
+            <a href="customers.jsp">Customers</a><form action="LogoutServlet" method="POST" class="nav-logout"><input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>"><button type="submit">Logout</button></form>
         </div>
     </nav>
 
@@ -48,13 +49,14 @@
             <h2 style="text-align: center; margin-bottom: 2rem;">🔌 Add Accessory</h2>
             
             <% String error = request.getParameter("error"); if(error != null) { %>
-                <div class="error-msg"><%= error %></div>
+                <div class="error-msg"><%= Inputs.escape(error) %></div>
             <% } %>
             <% String msg = request.getParameter("msg"); if(msg != null) { %>
-                <div class="success-msg"><%= msg %></div>
+                <div class="success-msg"><%= Inputs.escape(msg) %></div>
             <% } %>
 
             <form action="AccessoryServlet" method="POST">
+                <input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>">
                 <input type="hidden" name="action" value="add">
                 
                 <div class="form-group">

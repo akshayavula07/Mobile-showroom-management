@@ -1,4 +1,5 @@
 <%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
+<%@ page import="com.showroom.util.Inputs" %>
 <%
     if (session.getAttribute("admin") == null) {
         response.sendRedirect("login.jsp");
@@ -24,7 +25,7 @@
             <a href="AccessoriesServlet">Accessories</a>
             <a href="billing.jsp">Billing</a>
             <a href="report.jsp">Reports</a>
-            <a href="LogoutServlet">Logout</a>
+            <a href="customers.jsp">Customers</a><form action="LogoutServlet" method="POST" class="nav-logout"><input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>"><button type="submit">Logout</button></form>
         </div>
     </nav>
 
@@ -37,10 +38,11 @@
                 String error = request.getParameter("error"); 
                 if(error != null) {
             %>
-                <div class="error-msg"><%= error %></div>
+                <div class="error-msg"><%= Inputs.escape(error) %></div>
             <% } %>
 
             <form action="MobileServlet" method="POST">
+                <input type="hidden" name="csrf" value="<%= session.getAttribute("csrf") %>">
                 <input type="hidden" name="action" value="add">
                 
                 <div class="form-group">
@@ -64,8 +66,8 @@
                 </div>
                 
                 <div class="form-group">
-                    <input type="url" name="image_url" id="image_url" placeholder=" " required>
-                    <label for="image_url">Image URL</label>
+                    <input type="text" name="image_url" id="image_url" value="logo.png" maxlength="100" required>
+                    <label for="image_url">Packaged image filename</label>
                 </div>
                 
                 <button type="submit" class="btn-glow">Add Mobile to Inventory</button>
