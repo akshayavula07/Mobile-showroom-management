@@ -27,7 +27,7 @@ public class AccessoryDAO {
         boolean status = false;
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement pst = conn.prepareStatement(
-                "INSERT INTO accessories (name, brand, type, watts, model, price, stock) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
+                "INSERT INTO accessories (name, brand, type, watts, compatible_model, price, stock) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
             pst.setString(1, accessory.getName());
             pst.setString(2, accessory.getBrand());
             pst.setString(3, accessory.getType());
@@ -115,7 +115,7 @@ public class AccessoryDAO {
         List<Accessory> list = new ArrayList<>();
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement pst = conn.prepareStatement(
-                "SELECT * FROM accessories WHERE model = ? AND stock > 0")) {
+                "SELECT * FROM accessories WHERE compatible_model = ? AND stock > 0")) {
             pst.setString(1, model);
             ResultSet rs = pst.executeQuery();
             while (rs.next()) {
@@ -127,6 +127,12 @@ public class AccessoryDAO {
         return list;
     }
 
+    public boolean setStock(int id, int stock) {
+        if (stock < 0) return false;
+        try (Connection c = DBConnection.getConnection(); PreparedStatement p = c.prepareStatement("UPDATE accessories SET stock=? WHERE id=?")) {
+            p.setInt(1,stock);p.setInt(2,id);return p.executeUpdate()==1;
+        } catch (SQLException e) { return false; }
+    }
     private Accessory extractFromResultSet(ResultSet rs) throws SQLException {
         Integer watts = rs.getInt("watts");
         if (rs.wasNull()) {
@@ -138,7 +144,7 @@ public class AccessoryDAO {
             rs.getString("brand"),
             rs.getString("type"),
             watts,
-            rs.getString("model"),
+            rs.getString("compatible_model"),
             rs.getDouble("price"),
             rs.getInt("stock")
         );

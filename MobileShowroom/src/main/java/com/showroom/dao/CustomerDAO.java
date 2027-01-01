@@ -9,6 +9,13 @@ import java.sql.ResultSet;
 import java.sql.Statement;
 
 public class CustomerDAO {
+    public java.util.List<Customer> getAllCustomers() {
+        java.util.List<Customer> result = new java.util.ArrayList<>();
+        try (Connection c=DBConnection.getConnection(); PreparedStatement p=c.prepareStatement("SELECT id,name,mobile_number,email,address FROM customers ORDER BY id DESC"); ResultSet r=p.executeQuery()) {
+            while(r.next()) result.add(new Customer(r.getInt("id"),r.getString("name"),r.getString("mobile_number"),r.getString("email"),null,r.getString("address")));
+        } catch (Exception e) { throw new IllegalStateException("Customer records unavailable.",e); }
+        return result;
+    }
 
     public int addCustomerAndGetId(Customer customer) {
         int customerId = -1;

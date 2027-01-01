@@ -126,7 +126,7 @@ public class MobileDAO {
     public boolean deleteMobile(int id) {
         boolean status = false;
         try (Connection conn = DBConnection.getConnection();
-             PreparedStatement pst = conn.prepareStatement("DELETE FROM mobiles WHERE id=?")) {
+             PreparedStatement pst = conn.prepareStatement("DELETE FROM mobiles WHERE id=? AND NOT EXISTS (SELECT 1 FROM bills WHERE mobile_id=mobiles.id)")) {
             pst.setInt(1, id);
             status = pst.executeUpdate() > 0;
         } catch (Exception e) {
