@@ -581,3 +581,15 @@ tr:hover {
 .hover-preview-card .btn-view-more:hover {
     filter: brightness(1.2);
 }
+
+/* Accessible navigation and responsive administrative controls. */
+.nav-logout { display: inline-flex; margin: 0; }
+.nav-logout button { color: inherit; background: transparent; border: 1px solid currentColor; border-radius: .5rem; padding: .35rem .65rem; cursor: pointer; }
+button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid #22d3ee; outline-offset: 3px; }
+tr[hidden] { display: none; }
+@media (max-width: 760px) {
+  .navbar { flex-wrap: wrap; white-space: normal; gap: 8px; }
+  .nav-links { flex-wrap: wrap; gap: 8px; }
+  .table-container { overflow-x: auto; }
+  .glass-panel { max-width: 100%; overflow-wrap: anywhere; }
+}
