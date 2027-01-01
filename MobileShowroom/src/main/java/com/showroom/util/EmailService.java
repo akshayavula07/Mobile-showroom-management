@@ -25,6 +25,11 @@ public class EmailService {
         Properties props = new Properties();
         props.put("mail.smtp.auth", "true");
         props.put("mail.smtp.starttls.enable", "true");
+        props.put("mail.smtp.starttls.required", "true");
+        props.put("mail.smtp.ssl.checkserveridentity", "true");
+        props.put("mail.smtp.connectiontimeout", "5000");
+        props.put("mail.smtp.timeout", "7000");
+        props.put("mail.smtp.writetimeout", "7000");
         props.put("mail.smtp.host", host);
         props.put("mail.smtp.port", port);
 
@@ -34,7 +39,7 @@ public class EmailService {
             }
         });
 
-        int maxRetries = 3;
+        int maxRetries = 1;
         int attempt = 0;
         while (attempt < maxRetries) {
             try {
@@ -48,11 +53,10 @@ public class EmailService {
                 String bodyHtml = "<html><body style='font-family: Arial, sans-serif; background-color: #0f172a; margin: 0; padding: 40px 20px; text-align: center;'>" +
                         "<div style='max-width: 600px; margin: 0 auto; background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 40px; box-shadow: 0 10px 40px rgba(0,0,0,0.5);'>" +
                         "<h1 style='background: linear-gradient(135deg, #6366f1, #ec4899); -webkit-background-clip: text; -webkit-text-fill-color: transparent; font-size: 32px; font-weight: 800; margin: 0 0 10px 0; letter-spacing: 1px;'>TILLU GADGETS</h1>" +
-                        "<h2 style='color: #f8fafc; font-size: 24px; margin-bottom: 25px; line-height: 1.3;'>Thank You For Your Purchase, " + customerName + "!</h2>" +
+                        "<h2 style='color: #f8fafc; font-size: 24px; margin-bottom: 25px; line-height: 1.3;'>Thank You For Your Purchase, " + Inputs.escape(customerName) + "!</h2>" +
                         "<p style='color: #94a3b8; line-height: 1.6; font-size: 16px; margin-bottom: 35px;'>" +
                         "We hope you are thrilled with your new purchase. A copy of your official digital invoice has been attached to this email securely as a PDF.<br><br>" +
                         "If you need any support or accessories, we're always here to help!</p>" +
-                        "<a href='http://localhost:8085/MobileShowroom/' style='display: inline-block; padding: 14px 30px; background: linear-gradient(135deg, #6366f1, #ec4899); color: #ffffff; text-decoration: none; border-radius: 12px; font-weight: bold; font-size: 16px; letter-spacing: 0.5px;'>Explore New Inventory</a>" +
                         "<div style='margin-top: 40px; padding-top: 20px; border-top: 1px solid #334155;'>" +
                         "<p style='color: #64748b; font-size: 12px; margin: 0;'>" +
                         "&copy; " + java.time.Year.now().getValue() + " Tillu Gadgets. Smart Deals, Smart Gadgets.</p>" +
@@ -77,7 +81,6 @@ public class EmailService {
 
                 // Send message
                 Transport.send(message);
-                System.out.println("Email sent successfully to " + toEmail);
                 return true;
 
             } catch (Exception e) {

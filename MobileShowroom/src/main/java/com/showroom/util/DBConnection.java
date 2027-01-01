@@ -4,32 +4,27 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 
-public class DBConnection {
-    // Modify credentials depending on XAMPP MySQL setup
-    private static final String URL = "jdbc:mysql://localhost:3306/mobile_showroom?useSSL=false&serverTimezone=UTC";
-    private static final String USER = "root";
-    private static final String PASSWORD = "";
-
-    public static Connection getConnection() {
-        Connection conn = null;
-
-        // Fetch Environment Variables for Cloud Deployment (Render/Railway)
-        String cloudUrl = System.getenv("MYSQL_URL");
-        String cloudUser = System.getenv("MYSQL_USER");
-        String cloudPass = System.getenv("MYSQL_PASSWORD");
-
-        // Fallback to local XAMPP config if cloud vars are missing
-        String finalUrl = (cloudUrl != null && !cloudUrl.trim().isEmpty()) ? cloudUrl : "jdbc:mysql://localhost:3306/mobile_showroom?useSSL=false&serverTimezone=UTC";
-        String finalUser = (cloudUser != null && !cloudUser.trim().isEmpty()) ? cloudUser : "root";
-        String finalPass = (cloudPass != null) ? cloudPass : "";
-
+/** Production requires explicit MySQL settings; demo mode uses a local H2 file. */
+public final class DBConnection {
+    private DBConnection() {}
+    public static boolean isDemo() {
+        return "true".equalsIgnoreCase(System.getProperty("showroom.demo", System.getenv("SHOWROOM_DEMO")));
+    }
+    public static Connection getConnection() throws SQLException {
+        String url = System.getenv("MYSQL_URL");
         try {
+            if (isDemo()) {
+                Class.forName("org.h2.Driver");
+                String demoUrl = System.getProperty("showroom.demo.url",
+                    "jdbc:h2:./showroom-demo;MODE=MySQL;DATABASE_TO_LOWER=TRUE");
+                return DriverManager.getConnection(demoUrl, "sa", "");
+            }
+            if (url == null || !url.startsWith("jdbc:mysql:") || System.getenv("MYSQL_USER") == null)
+                throw new SQLException("Configure MYSQL_URL and MYSQL_USER, or explicitly enable local demo mode.");
             Class.forName("com.mysql.cj.jdbc.Driver");
-            conn = DriverManager.getConnection(finalUrl, finalUser, finalPass);
-        } catch (ClassNotFoundException | SQLException e) {
-            System.err.println("Database Connection Failed: " + e.getMessage());
-            e.printStackTrace();
+            return DriverManager.getConnection(url, System.getenv("MYSQL_USER"), System.getenv("MYSQL_PASSWORD"));
+        } catch (ClassNotFoundException e) {
+            throw new SQLException("Database driver unavailable.", e);
         }
-        return conn;
     }
 }

@@ -43,8 +43,8 @@ public class InvoiceGenerator {
         try {
             String imgPath = mobile.getImageUrl();
             Image img;
-            if (imgPath != null && imgPath.toLowerCase().startsWith("http")) {
-                img = Image.getInstance(new java.net.URL(imgPath));
+            if (imgPath == null || !imgPath.matches("[A-Za-z0-9_. -]+") || imgPath.contains("..")) {
+                throw new IllegalArgumentException("Not a packaged image");
             } else {
                 imgPath = context.getRealPath("/images/" + (imgPath != null ? imgPath : ""));
                 img = Image.getInstance(imgPath);
@@ -100,7 +100,7 @@ public class InvoiceGenerator {
 
         // Invoice Title
         Font invoiceTitleFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 18, BaseColor.BLACK);
-        Paragraph invoiceTitle = new Paragraph("INVOICE", invoiceTitleFont);
+        Paragraph invoiceTitle = new Paragraph("CANCELLED".equals(bill.getStatus()) ? "CANCELLED INVOICE" : "INVOICE", invoiceTitleFont);
         invoiceTitle.setAlignment(Element.ALIGN_CENTER);
         document.add(invoiceTitle);
         document.add(new Paragraph(" "));
@@ -108,7 +108,7 @@ public class InvoiceGenerator {
         // Invoice & Customer Details
         Font regularFont = FontFactory.getFont(FontFactory.HELVETICA, 11, BaseColor.BLACK);
         document.add(new Paragraph("Invoice No: #" + billId, regularFont));
-        document.add(new Paragraph("Date: " + new SimpleDateFormat("dd-MMM-yyyy").format(new Date()), regularFont));
+        document.add(new Paragraph("Date: " + new SimpleDateFormat("dd-MMM-yyyy").format(bill.getBillDate()), regularFont));
         document.add(new Paragraph(" ", regularFont));
         document.add(new Paragraph("Bill To:", FontFactory.getFont(FontFactory.HELVETICA_BOLD, 11, BaseColor.BLACK)));
         document.add(new Paragraph("Name: " + customer.getName(), regularFont));
@@ -129,7 +129,7 @@ public class InvoiceGenerator {
         table.addCell(mobile.getBrand());
         table.addCell(mobile.getModel());
         table.addCell(String.valueOf(bill.getQuantity()));
-        table.addCell(String.format("Rs. %.2f", (mobile.getPrice() * bill.getQuantity())));
+        table.addCell(String.format("Rs. %.2f", (bill.getUnitPrice() * bill.getQuantity())));
         
         document.add(table);
         
